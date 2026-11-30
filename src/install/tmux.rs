@@ -39,10 +39,12 @@ use crate::install::marker;
 // so the popup looks like one continuous frame. Requires tmux >= 3.3 —
 // older versions ignore unknown `-b` values and may error; we document
 // 3.3 as the minimum in CONTRIBUTING.md.
+// `bg=terminal` uses the terminal background for both the popup and its
+// border. `bg=default` inherits tmux's popup theme color.
 const TMUX_BLOCK: &str = "\
-bind-key a display-popup -E -w 80% -h 60% -b rounded \"aw dash\"
-bind-key Space display-popup -E -w 70% -h 60% -b rounded \"aw switch\"
-bind-key / display-popup -E -w 80% -h 60% -b rounded \"aw dash --filter\"
+bind-key a display-popup -E -w 80% -h 60% -b rounded -s bg=terminal -S bg=terminal \"aw dash\"
+bind-key Space display-popup -E -w 70% -h 60% -b rounded -s bg=terminal -S bg=terminal \"aw switch\"
+bind-key / display-popup -E -w 80% -h 60% -b rounded -s bg=terminal -S bg=terminal \"aw dash --filter\"
 bind-key N run-shell \"aw dash next-ready\"
 bind-key C-p run-shell \"aw dash park\"
 bind-key o run-shell \"aw dash sidebar\"

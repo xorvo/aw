@@ -49,7 +49,15 @@ fn install_tmux_bindings_writes_block() {
     assert_eq!(cap.exit, 0, "{}", cap.stderr);
     // With neither config present, we default to the XDG path (modern).
     let body = std::fs::read_to_string(env.home.join(".config/tmux/tmux.conf")).unwrap();
-    assert!(body.contains("bind-key a display-popup"));
+    for key in ["a", "Space", "/"] {
+        let prefix = format!("bind-key {key} display-popup ");
+        let binding = body
+            .lines()
+            .find(|line| line.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("missing popup binding for {key}"));
+        assert!(binding.contains("-s bg=terminal"), "{binding}");
+        assert!(binding.contains("-S bg=terminal"), "{binding}");
+    }
     assert!(body.contains("aw dash next-ready"));
     assert!(body.contains("# >>> aw tmux bindings >>>"));
 }

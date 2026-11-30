@@ -325,8 +325,9 @@ footer), and under 8 rows the header and footer drop so cards keep the space.
 ## Tmux bindings (installed by `aw install tmux-bindings`)
 
 ```tmux
-bind-key a display-popup -E -w 80% -h 60% "aw dash"
-bind-key Space display-popup -E -w 70% -h 60% "aw switch"
+bind-key a display-popup -E -w 80% -h 60% -b rounded -s bg=terminal -S bg=terminal "aw dash"
+bind-key Space display-popup -E -w 70% -h 60% -b rounded -s bg=terminal -S bg=terminal "aw switch"
+bind-key / display-popup -E -w 80% -h 60% -b rounded -s bg=terminal -S bg=terminal "aw dash --filter"
 bind-key N run-shell "aw dash next-ready"
 bind-key C-p run-shell "aw dash park"
 bind-key o run-shell "aw dash sidebar"

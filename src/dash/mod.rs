@@ -1,6 +1,6 @@
-//! `aw dash ...` — tmux-based agent dashboard.
+//! `aw dash ...` — agent dashboard for Rex and tmux.
 //!
-//! State is kept as one JSON file per tmux pane at
+//! State is kept as one JSON file per pane at
 //! `~/.cache/aw/panes/<pane_id>.json` (overridable via `$AW_STATE_DIR`),
 //! written by `aw hook` from agent hooks (Claude Code / Codex / pi).
 
@@ -8,11 +8,12 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
+use crate::mux;
 pub mod gc;
 pub mod notify;
-pub mod remote_link;
 pub mod render;
 pub mod state;
+pub mod switch;
 pub mod tmux;
 pub mod tui;
 
@@ -33,6 +34,11 @@ pub fn pinned_dir() -> Result<PathBuf> {
 }
 
 pub(crate) fn state_root() -> Result<PathBuf> {
+    let root = cache_root()?;
+    Ok(if mux::use_rex() { root.join("rex") } else { root })
+}
+
+pub(crate) fn cache_root() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("AW_STATE_DIR") {
         return Ok(PathBuf::from(p));
     }
@@ -58,10 +64,10 @@ pub fn cmd_gc() -> Result<()> {
 pub fn cmd_park(pane_override: Option<&str>) -> Result<()> {
     let pane = match pane_override {
         Some(p) => p.to_string(),
-        None => match tmux::current_pane() {
+        None => match mux::current_pane() {
             Some(p) => p,
             None => {
-                eprintln!("❌ Not inside tmux; specify --pane <id>.");
+                eprintln!("❌ Not inside a managed terminal; specify --pane <id>.");
                 std::process::exit(1);
             }
         },
@@ -105,7 +111,7 @@ pub fn cmd_next_ready() -> Result<()> {
     let target = pick_next_ready(&snap);
     match target {
         Some(pane) => {
-            tmux::switch_to_pane(&pane);
+            mux::switch_to_pane(&pane)?;
         }
         None => {
             println!(

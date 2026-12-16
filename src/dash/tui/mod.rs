@@ -6,7 +6,7 @@
 //!   with the agent list on the left and a detail/preview pane on the
 //!   right. Keymap: j/k navigate, Enter jumps via `tmux switch-client`,
 //!   `/` filters, `p` parks, `n` next-ready, `r` refresh, Tab toggles
-//!   preview, `Q` shows the phone-pairing QR overlay, q quits.
+//!   preview, q quits.
 //! - **Sidebar** (`aw dash sidebar` / `_sidebar-loop`): the same `App` and
 //!   keymap in a narrow single-column layout, pinned in a tmux pane. Rows
 //!   are grouped by status rather than workspace (waiting first) because
@@ -17,7 +17,6 @@
 pub mod app;
 pub mod keymap;
 pub mod preview;
-pub mod switch;
 pub mod view;
 
 use std::io::stdout;
@@ -35,7 +34,7 @@ use crossterm::{
 use ratatui::{backend::CrosstermBackend, Terminal};
 
 use crate::dash::state::Snapshot;
-use crate::dash::tmux;
+use crate::mux;
 use crate::cli::SidebarSide;
 use crate::dash::tui::app::{Action, App};
 
@@ -59,8 +58,7 @@ pub fn run_popup(start_in_filter: bool) -> Result<()> {
     terminal.show_cursor().ok();
 
     let action = result?;
-    handle_exit_action(action);
-    Ok(())
+    handle_exit_action(action)
 }
 
 fn popup_loop<B: ratatui::backend::Backend>(
@@ -106,14 +104,14 @@ fn popup_loop<B: ratatui::backend::Backend>(
     }
 }
 
-fn handle_exit_action(a: Action) {
+fn handle_exit_action(a: Action) -> Result<()> {
     match a {
-        Action::Jump(pane) => tmux::switch_to_pane(&pane),
+        Action::Jump(pane) => mux::switch_to_pane(&pane)?,
         Action::NextReady => {
             // Resolve next-ready and jump.
             if let Ok(snap) = Snapshot::load() {
                 if let Some(pane) = crate::dash::pick_next_ready_for(&snap) {
-                    tmux::switch_to_pane(&pane);
+                    mux::switch_to_pane(&pane)?;
                 }
             }
         }
@@ -131,7 +129,7 @@ fn handle_exit_action(a: Action) {
             // session.
             if let Err(e) = crate::workspace::create::run(&name, &base) {
                 eprintln!("aw: could not create workspace '{}': {}", name, e);
-                return;
+                return Ok(());
             }
             if let Err(e) = crate::workspace::start::open_or_attach_session(&name) {
                 eprintln!("aw: created '{}' but could not open: {}", name, e);
@@ -139,6 +137,7 @@ fn handle_exit_action(a: Action) {
         }
         _ => {}
     }
+    Ok(())
 }
 
 /// `aw dash sidebar` — open the agent sidebar.
@@ -148,6 +147,9 @@ fn handle_exit_action(a: Action) {
 /// applies when one is actually created. Otherwise we split a new
 /// 42-column pane on `side` and tag it.
 pub fn run_sidebar(side: SidebarSide) -> Result<()> {
+    if mux::use_rex() {
+        return crate::rex::sidebar(matches!(side, SidebarSide::Left));
+    }
     if std::env::var_os("TMUX").is_none() {
         anyhow::bail!("not inside a tmux session");
     }
@@ -267,10 +269,10 @@ fn sidebar_loop<B: ratatui::backend::Backend>(terminal: &mut Terminal<B>) -> Res
             if let Event::Key(key) = read()? {
                 match keymap::on_key(&mut app, key) {
                     Action::Quit => return Ok(()),
-                    Action::Jump(pane) => tmux::switch_to_pane(&pane),
+                    Action::Jump(pane) => mux::switch_to_pane(&pane)?,
                     Action::NextReady => {
                         if let Some(pane) = crate::dash::pick_next_ready_for(&app.snapshot) {
-                            tmux::switch_to_pane(&pane);
+                            mux::switch_to_pane(&pane)?;
                         }
                     }
                     // Park/Pin/Refresh mutate sentinels and reload in
@@ -285,7 +287,7 @@ fn sidebar_loop<B: ratatui::backend::Backend>(terminal: &mut Terminal<B>) -> Res
                             // `apply` only hands back Jump/OpenWorkspace
                             // follow-ups; honour them without exiting.
                             match after {
-                                Action::Jump(pane) => tmux::switch_to_pane(&pane),
+                                Action::Jump(pane) => mux::switch_to_pane(&pane)?,
                                 Action::OpenWorkspace(name) => {
                                     let _ = crate::workspace::start::open_or_attach_session(&name);
                                 }

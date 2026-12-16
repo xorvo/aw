@@ -1,18 +1,12 @@
 //! `aw install hammerspoon` — an optional macOS menu selector for `aw`
-//! sessions, built on Hammerspoon + Ghostty.
+//! sessions, built on Hammerspoon and Rex or Ghostty.
 //!
 //! Writes `~/.hammerspoon/aw.lua` (generated, overwritten on re-run) and a
 //! marker block in `~/.hammerspoon/init.lua` that requires it. The block is
 //! `--`-commented, since init.lua is Lua and not a shell config.
 //!
-//! Both apps are hard requirements, so `aw install all` only runs this step
-//! when it finds them; `aw install hammerspoon` runs regardless, which is
-//! what you want when installing ahead of the apps or on a second machine.
-//!
-//! A macOS integration: neither app ships for Linux, so `aw install all`
-//! never reaches this step there. Linux users get `aw switch` and the
-//! phone remote instead. The command itself still runs anywhere — the
-//! generated Lua is inert text until Hammerspoon loads it.
+//! `aw install all` installs the menu when both Hammerspoon and the
+//! selected terminal app are present. Existing hotkeys are preserved.
 
 use std::path::{Path, PathBuf};
 
@@ -52,16 +46,20 @@ pub fn has_app(roots: &[PathBuf], name: &str) -> bool {
     roots.iter().any(|r| r.join(name).is_dir())
 }
 
+fn terminal_app() -> &'static str {
+    if crate::mux::use_rex() { "Rex.app" } else { "Ghostty.app" }
+}
+
 /// Both apps present? Gates the step inside `aw install all`.
 pub fn available() -> bool {
     let roots = app_roots();
-    has_app(&roots, "Hammerspoon.app") && has_app(&roots, "Ghostty.app")
+    has_app(&roots, "Hammerspoon.app") && has_app(&roots, terminal_app())
 }
 
 /// Names of the apps we need that are missing, for a useful message.
 fn missing() -> Vec<&'static str> {
     let roots = app_roots();
-    ["Hammerspoon.app", "Ghostty.app"]
+    ["Hammerspoon.app", terminal_app()]
         .into_iter()
         .filter(|a| !has_app(&roots, a))
         .collect()
@@ -82,6 +80,7 @@ pub fn render(template: &str, aw_bin: &Path, tmux_bin: &str) -> String {
     template
         .replace("@AW@", &aw_bin.display().to_string())
         .replace("@TMUX@", tmux_bin)
+        .replace("@BACKEND@", if crate::mux::use_rex() { "rex" } else { "tmux" })
 }
 
 /// Path to bake in for `aw`.
@@ -114,7 +113,7 @@ pub fn install() -> Result<()> {
             // matter of installing them later.
             println!("   This is a macOS integration — neither app ships for {}.",
                      std::env::consts::OS);
-            println!("   Writing the files anyway; use `aw switch` or `aw serve` here.");
+            println!("   Writing the files anyway; use `aw dash` here.");
         }
     }
 
@@ -142,6 +141,7 @@ pub fn install() -> Result<()> {
     }
 
     println!("   Reload: Hammerspoon menubar → Reload Config");
+    if crate::mux::use_rex() { return Ok(()); }
     println!("   Recognising an open window needs these in your tmux config:");
     println!("     set -g set-titles on");
     println!("     set -g set-titles-string \"#S\"");
@@ -177,6 +177,7 @@ mod tests {
         assert!(out.contains("local TMUX = \"/opt/homebrew/bin/tmux\""));
         assert!(!out.contains("@AW@"), "unsubstituted placeholder");
         assert!(!out.contains("@TMUX@"), "unsubstituted placeholder");
+        assert!(!out.contains("@BACKEND@"), "unsubstituted placeholder");
     }
 
     #[test]
@@ -225,7 +226,7 @@ mod tests {
         std::fs::create_dir_all(b.join("Ghostty.app")).unwrap();
         std::fs::create_dir_all(&a).unwrap();
         let roots = vec![a, b];
-        assert!(has_app(&roots, "Ghostty.app"));
+        assert!(has_app(&roots, terminal_app()));
         assert!(!has_app(&roots, "Hammerspoon.app"));
     }
 

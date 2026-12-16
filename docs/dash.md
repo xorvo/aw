@@ -1,27 +1,28 @@
 # `aw dash` — agent dashboard
 
-A tmux-aware control plane for the AI agents running across your `aw`
-workspaces. `aw dash` shows their live state (working / waiting / idle) and
+Track agents in your `aw` workspaces with Rex or tmux. `aw dash` shows their live state (working / waiting / idle) and
 lets you jump straight into whichever pane needs you.
 
 ## Quick start
 
 ```bash
-aw install all                 # one-shot: shell hook + agent hooks + tmux bindings
+aw install all                 # one-shot: shell hook + agent hooks + backend bindings
 # (or piecewise: aw install hooks --agent claude, etc.)
 
-# In a tmux session created by `aw start`, run a Claude / Codex / pi session
+# In a session created by `aw start`, run a Claude / Codex / pi session
 # as you normally would. Hooks fire automatically.
 
-# In any tmux pane:
+# In a Rex or tmux pane:
 aw dash                        # full-screen popup TUI
 # or bind it: prefix + a      (installed by `aw install tmux-bindings`)
 ```
 
 ## What's tracked
 
-One row per tmux pane that has had at least one agent event. Each row
-records:
+The dashboard combines live terminal data with agent hooks. In Rex,
+`REX_BLOCK` identifies the pane and `aw` stores state under the `rex/`
+subdirectory of its normal state directory. The table below shows the
+tmux hook fields.
 
 | Field | Source |
 |---|---|
@@ -55,11 +56,11 @@ agent.
 
 ## Status, and when it expires
 
-A hook sets a pane's status and nothing revises it. That suits `waiting` and
-`idle`, which are states an agent rests in, but `working` is a claim about
-ongoing activity: a working agent fires a hook every few seconds, so silence
-means the claim was never renewed. Ten minutes of it and the pane is shown as
-**stalled** — typically a session that errored out, which sends no `Stop`.
+A hook that reports `working` expires after ten minutes of silence.
+When the latest status comes from a live Rex program report, it stays
+current until Rex changes or clears it. A long-running job keeps its
+actual age. The Hammerspoon menu includes live working and waiting reports even
+after 24 hours.
 
 Stalled is not a guess about the cause, only a statement that the claim is no
 longer good. It has its own glyph and colour on every surface and is counted
@@ -68,11 +69,7 @@ separately in the header and the status line. Nothing downgrades `waiting` or
 
 ### One palette
 
-Status colours are defined once, in `dash::render::shown_rgb`, and every surface
-derives from it: the popup and the sidebar convert it to a ratatui colour, and
-the phone gets it injected into the page's CSS variables when `aw serve` hands
-over `index.html`. Hard-coding a status colour in the stylesheet is a bug — a
-unit test fails if a placeholder is left unfilled or a hex creeps back in.
+The popup and sidebar share the colours in `dash::render::shown_rgb`.
 
 | State | Colour | Why |
 |---|---|---|
@@ -81,21 +78,13 @@ unit test fails if a placeholder is left unfilled or a hex creeps back in.
 | stalled | purple | distinct from both, so it can't be misread as either |
 | idle | green | finished, all clear |
 
-They had drifted three ways before this: working was green on the phone and
-amber in the popup, waiting was amber on the phone, yellow in the sidebar and
-red in the popup.
-
 ## Spawned panes
 
-An agent that spawns helpers splits them into its own tmux window, so a window
-holding several panes is one group and the window *is* the hierarchy — nothing
-has to ask an agent about its children, and nothing couples to a particular
-agent's internals.
-
-The group's lead is the numerically lowest pane id in the window. tmux hands
-out pane ids monotonically and never reuses them within a server, so the lowest
-is the pane the window started with. Pane *index* would be wrong: it tracks
-on-screen position, which moves when panes are rearranged.
+Panes in a Rex tab or tmux window form a group. Rex block IDs carry
+no ordering information. The lead is the first known agent with activity
+in Rex's pane list, followed in preference by other known agents and
+then shells. On tmux the oldest pane has the lowest numeric ID and leads
+the group.
 
 ### Folding
 
@@ -132,12 +121,8 @@ lead is up under `NEEDS YOU`. An indent there would point at an unrelated row.
 That split is what lets the popup indent unconditionally: it is the only surface
 that renders panes grouped by workspace.
 
-`aw switch` and the phone app list leads only, with `N spawned` on the lead,
-because those exist for jumping and five helpers are one piece of work rather
-than five places to go. Both read the same `PaneState::spawned`, which
-`assign_group_leads` derives once and nothing else computes. There it is the
-full count, since neither surface ever lists a helper; the dash row builder
-rewrites it on its own clones to mean "helpers this row is standing in for".
+`aw switch --json` lists leads only. Its `N spawned` count includes every helper.
+The dashboard counts just the helpers that are currently folded.
 
 ## When state files are removed
 
@@ -149,7 +134,7 @@ specifically before anything is unlinked.
 The reason is that the deletion is silent and unrecoverable. Nothing rebuilds a
 removed file until the pane's agent happens to fire another hook, so a wrong
 delete makes a busy agent look like it has never done anything — it drops out of
-`aw switch`, and its age reads `—` in `aw dash` and on the phone. An earlier
+the Hammerspoon menu, and its age reads `—` in `aw dash`. An earlier
 version only refused to act on a completely *empty* listing, which left a
 partial or short reply able to destroy state for live panes.
 
@@ -255,8 +240,10 @@ live alongside at `~/.cache/aw/parked/<pane_id>` — empty file = parked.
 |---|---|
 | `j` / `↓` | next pane |
 | `k` / `↑` | prev pane |
-| `Enter` | `tmux switch-client` to selected pane |
-| `Tab` | toggle the pane preview (last 60 lines via `tmux capture-pane`) |
+| `Enter` | jump to a pane or open a dormant workspace |
+| `c` | create a workspace and open it |
+| `H` | show or hide dormant workspaces |
+| `Tab` | toggle the pane preview (last 60 lines) |
 | `/` | fuzzy filter on workspace + agent + last prompt |
 | `p` | toggle parked (parked panes don't count toward "needs attention") |
 | `n` | jump to oldest waiting pane (or idle if none waiting) |
@@ -264,79 +251,33 @@ live alongside at `~/.cache/aw/parked/<pane_id>` — empty file = parked.
 | `Space` | fold / unfold the row under the cursor: a workspace header, or a lead's spawned helpers |
 | `q` / `Esc` | quit |
 
-## `aw switch` — the quick switcher
+## Finding an agent
 
-`aw dash` answers "what is every agent doing?". `aw switch` answers the
-narrower question "which agent do I want to be looking at right now?", so it
-is a separate, deliberately smaller view: no workspace grouping, no preview,
-no control keys.
+Use the [Hammerspoon menu](hammerspoon.md) for recent work. Its
+`aw switch --json` feed lists unparked lead agents by most recent
+activity. Agents need recorded activity within the last 24 hours or a
+live Rex working or waiting report. Plain shells and helpers stay out
+of the menu.
 
-```
-active agents  last 24h   2 waiting   1 working   2 idle
-
-▌1 🔔  Claude Code                                              2m
-       claude · team
-
- 2 🔔  Creator portal telemetry gaps                            1h
-       claude · automation-qa
-
- 3 ⚡  general-purpose                                          5h
-       claude · video-editing
-
-1-9 jump · j/k select · enter jump · q quit
-```
-
-One card per **pane**, newest activity first. Cards have no borders — the
-hierarchy is typographic: bold pane name, dim agent, accent-coloured
-workspace, status glyph in the usual working/waiting/idle colours.
-
-`aw switch --json` prints the same list as data, for external selectors —
-see [hammerspoon.md](hammerspoon.md) for an optional system-wide picker built
-on it.
-
-| Key | Does |
-|---|---|
-| `1`–`9` | jump straight to that card |
-| `j` / `k`, `↓` / `↑` | move the selection |
-| `Enter` | jump to the selection |
-| `q` / `Esc` | close |
-
-What it shows, and what it deliberately doesn't:
-
-- **Agent panes active in the last 24 hours**, most recently active first. A
-  pane with no recorded activity at all is also left out: it has nothing to
-  filter or sort on, and one rule you can state in a line beats two you have to
-  reason about. The cost is small because `aw resurrect` seeds each pane it
-  recreates with the original's last-activity time, so a restored session keeps
-  its real age instead of arriving blank. What does drop out is a pane `aw`
-  knows only from its `@aw_agent` stamp, with no state file behind it; it
-  reappears the moment any hook fires in it.
-- **Agent panes only.** A pane counts when we know its agent: from hook state,
-  from the `@aw_agent` stamp, or from the manifest's record for it under this
-  server. The tmux label is not enough to go on — a shell would look like an
-  agent called "zsh", and an un-hooked Claude pane like one called "2.1.278".
-- **Parked panes never appear** — parking is "set this aside", the opposite of
-  a jump target.
-
-The layout adapts to the popup: cards cap at 80 columns and centre in a wider
-one, the visible count follows the height (with a `+N more` hint in the
-footer), and under 8 rows the header and footer drop so cards keep the space.
+Use `aw dash` for older panes and workspaces without a running session.
+Press `/` to search, then `Enter` to jump or open a workspace. Press
+`c` to create one. Space still folds groups inside the dashboard.
 
 ## Tmux bindings (installed by `aw install tmux-bindings`)
 
 ```tmux
 bind-key a display-popup -E -w 80% -h 60% -b rounded -s bg=terminal -S bg=terminal "aw dash"
-bind-key Space display-popup -E -w 70% -h 60% -b rounded -s bg=terminal -S bg=terminal "aw switch"
 bind-key / display-popup -E -w 80% -h 60% -b rounded -s bg=terminal -S bg=terminal "aw dash --filter"
 bind-key N run-shell "aw dash next-ready"
 bind-key C-p run-shell "aw dash park"
 bind-key o run-shell "aw dash sidebar"
 ```
 
-`prefix + Space` overrides tmux's default `next-layout`, the least contested
-of the obvious keys — `s` is the session chooser and `Tab` is commonly
-rebound to `last-window`. Rebind it after the `aw` marker block if you want
-`next-layout` back.
+Reinstall the bindings to remove the old Space popup from the config.
+A running tmux server keeps existing bindings when you source a config.
+If `tmux list-keys -T prefix Space` still shows `aw switch`, run
+`tmux bind-key -T prefix Space next-layout` to restore the tmux default
+or reapply your own binding.
 
 ## Other dashboard subcommands
 

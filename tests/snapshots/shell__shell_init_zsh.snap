@@ -55,6 +55,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
+    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
     'list:List all workspaces' 'ls:List all workspaces'
@@ -65,7 +66,8 @@ _aw() {
     'edit-base:Open a base workspace in editor'
     'sync:Sync repos in current workspace'
     'open-home:Open install dir'
-    'dash:Tmux-based agent dashboard'
+    'migrate:Move tmux workspaces to Rex' 'snapshot:Save live sessions' 'resurrect:Restore lost sessions'
+    'switch:List recent agents as JSON' 'dash:Agent dashboard'
     'hook:Agent state writer (called by hooks)'
     'shell-init:Print shell hook for eval'
     'completions:Print shell completions'
@@ -76,6 +78,8 @@ _aw() {
     return
   fi
   case ${words[2]} in
+    (backend) _values backend rex tmux auto ;;
+    (layout) _values layout on off status ;;
     (start|enter|open|delete|rm)
       __aw_workspaces ;;
     (edit-base)
@@ -84,6 +88,7 @@ _aw() {
       if (( CURRENT == 3 )); then __aw_bases; fi ;;
     (create)
       _arguments '--base[base name]:base:__aw_bases' '*::name:' ;;
+    (switch) _arguments '--json[print recent agents for launchers]' ;;
     (dash)
       if (( CURRENT == 3 )); then
         local -a sub=(sidebar status-line next-ready park json gc)
@@ -91,7 +96,7 @@ _aw() {
       fi ;;
     (install)
       if (( CURRENT == 3 )); then
-        local -a sub=(shell hooks tmux-bindings all)
+        local -a sub=(shell hooks tmux-bindings rex-bindings hammerspoon all)
         _describe 'install subcommand' sub
       elif [[ ${words[3]} == hooks ]]; then
         _arguments '--agent[which agent to wire]:agent:(claude codex pi all)'

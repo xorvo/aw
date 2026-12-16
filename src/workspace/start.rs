@@ -1,16 +1,17 @@
-//! `aw start <name> [--tmux|--no-tmux]` (and aliases `open` / `enter`) plus
+//! `aw start <name> [--no-tmux]` (and aliases `open` / `enter`) plus
 //! the internal `aw _shell-start` that emits a shell snippet for the shell
 //! wrapper function to eval.
 //!
 //! Two entry points:
 //!
-//! - [`run`] is the direct user-invocation: launches tmux (default if
+//! - [`run`] is the direct user-invocation: opens Rex, launches tmux (default if
 //!   available) or `exec $SHELL` after sourcing hooks.
 //!
 //! - [`shell_start`] emits shell text on stdout for the wrapper function
 //!   defined in `aw shell-init`. The wrapper runs `eval "$(aw _shell-start
 //!   foo)"`, which mutates the calling shell's env + cwd. This is the
-//!   smoother UX once shell integration is set up.
+//!   smoother UX once shell integration is set up. Rex opens the workspace
+//!   directly, leaving stdout empty so the wrapper has nothing to eval.
 
 use std::path::Path;
 
@@ -29,6 +30,9 @@ pub fn run(name: &str, no_tmux: bool) -> Result<()> {
     println!("🎯 Entering workspace: {}", name);
     println!("📂 Location: {}", workspace_dir.display());
 
+    if crate::mux::use_rex() && !no_tmux {
+        return crate::rex::start(name, &workspace_dir);
+    }
     let want_tmux = if no_tmux { false } else { tmux_available() };
 
     if want_tmux {
@@ -109,6 +113,9 @@ pub fn open_or_attach_session(name: &str) -> Result<()> {
         anyhow::bail!("workspace '{}' not found", name);
     }
     let session = format!("aw-{}", name);
+    if crate::mux::use_rex() {
+        return crate::rex::start(name, &workspace_dir);
+    }
     let dir_str = workspace_dir
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("workspace path is not valid UTF-8"))?;
@@ -178,6 +185,9 @@ pub fn shell_start(name: &str, no_tmux: bool) -> Result<()> {
         std::process::exit(1);
     }
 
+    if crate::mux::use_rex() && !no_tmux {
+        return crate::rex::start(name, &workspace_dir);
+    }
     let want_tmux = if no_tmux { false } else { tmux_available() };
 
     if want_tmux {

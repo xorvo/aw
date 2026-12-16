@@ -1,0 +1,34 @@
+do
+  local aw = @AW@
+  local function popup(keys, ...)
+    local command = {aw, ...}
+    rex.bind("ctrl+b>" .. keys, function(ctx)
+      rex.session.new_layer{
+        bounds = {0.1, 0.2, 0.8, 0.6},
+        focus = true,
+        layout = rex.layout.block{
+          flavor = "com.superlogical.terminal.shell",
+          label = "aw-popup",
+          options = { shell = "none", command = command },
+        },
+      }
+      return true
+    end)
+  end
+  local function dash(keys, action)
+    rex.bind("ctrl+b>" .. keys, function(ctx)
+      local r, err = rex.exec({aw, "dash", action}, {
+        env = {AW_BACKEND = "rex", REX_BLOCK = ctx.block_id, REX_CLIENT = ctx.client_id},
+        timeout = 10,
+      })
+      if not r then error(err) end
+      if not r.ok then error(r.stderr) end
+      return true
+    end)
+  end
+  popup("a", "dash")
+  popup("/", "dash", "--filter")
+  dash("shift+n", "next-ready")
+  dash("ctrl+p", "park")
+  dash("o", "sidebar")
+end

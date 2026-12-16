@@ -6,8 +6,9 @@ mod hook;
 mod install;
 mod manifest;
 mod paths;
+mod mux;
+mod rex;
 mod self_update;
-mod serve;
 mod shell;
 mod workspace;
 
@@ -17,7 +18,19 @@ use cli::{Cli, Cmd, DashCmd, SelfCmd};
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Cmd::Backend { name } = &cli.command {
+        return mux::configure(name.as_deref());
+    }
+    match &cli.command {
+        Cmd::Migrate { .. } => mux::select_rex(),
+        Cmd::Hook { .. } => mux::select_hook(),
+        _ => mux::select()?,
+    }
     match cli.command {
+        Cmd::Backend { .. } => unreachable!(),
+        Cmd::Layout { action } => rex::layout::configure(&action),
+        Cmd::RexPanel { panel } => rex::layout::panel(&panel),
+        Cmd::Focus { pane } => mux::switch_to_pane(&pane),
         Cmd::Init { base } => workspace::init::run(&base),
         Cmd::Create { name, base } => workspace::create::run(&name, &base),
         Cmd::List => workspace::list::run(),
@@ -30,15 +43,10 @@ fn main() -> Result<()> {
         Cmd::Reset { hard } => workspace::reset::run(hard),
         Cmd::OpenHome => workspace::edit::open_home(),
         Cmd::Resurrect { dry_run, per_minute } => workspace::resurrect::run(dry_run, per_minute),
+        Cmd::Migrate { dry_run, per_minute, timeout } => workspace::migrate::run(dry_run, per_minute, timeout),
         Cmd::Snapshot => workspace::resurrect::snapshot(),
 
-        Cmd::Switch { json } => {
-            if json {
-                dash::tui::switch::cmd_json()
-            } else {
-                dash::tui::switch::run()
-            }
-        }
+        Cmd::Switch { .. } => dash::switch::cmd_json(),
         Cmd::Dash { command, filter } => match command {
             None => dash::tui::run_popup(filter),
             Some(DashCmd::Sidebar { side }) => dash::tui::run_sidebar(side),
@@ -49,8 +57,6 @@ fn main() -> Result<()> {
             Some(DashCmd::Json) => dash::cmd_json(),
             Some(DashCmd::Gc) => dash::cmd_gc(),
         },
-
-        Cmd::Serve { host, port } => serve::run(host, port),
 
         Cmd::Hook { agent, event, prompt } => hook::run(agent, &event, prompt),
 

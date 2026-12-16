@@ -16,7 +16,7 @@ pub mod codex;
 pub mod hammerspoon;
 pub mod marker;
 pub mod pi;
-pub mod service;
+pub mod rex;
 pub mod shell_rc;
 pub mod tmux;
 
@@ -24,14 +24,8 @@ pub fn run(cmd: InstallCmd) -> Result<()> {
     match cmd {
         InstallCmd::Shell { shell } => run_shell(shell),
         InstallCmd::Hooks { agent } => run_hooks(agent.unwrap_or(AgentKind::All)),
+        InstallCmd::RexBindings { config, uninstall } => rex::install(config.as_deref(), uninstall),
         InstallCmd::TmuxBindings { config } => tmux::install(config.as_deref()),
-        InstallCmd::Service { uninstall, host, port } => {
-            if uninstall {
-                service::uninstall()
-            } else {
-                service::install(host.as_deref(), port)
-            }
-        }
         InstallCmd::Hammerspoon { uninstall } => {
             if uninstall {
                 hammerspoon::uninstall()
@@ -80,22 +74,17 @@ fn run_all() -> Result<()> {
     println!("→ Agent hooks");
     let _ = run_hooks(AgentKind::All);
     println!();
-    println!("→ Tmux key bindings");
-    let _ = tmux::install(None);
-    println!();
-    println!("→ Phone remote (aw serve at login)");
-    let _ = service::install(None, None);
-    println!();
-    // Optional macOS-only integration: pointless without both apps (and
-    // there are none to find on Linux), so don't nag users who have
-    // neither. `aw install hammerspoon` is the explicit opt-in and skips
-    // this check.
+    if crate::mux::use_rex() {
+        println!("→ Rex key bindings");
+        rex::install(None, false)?;
+    } else {
+        println!("→ Tmux key bindings");
+        let _ = tmux::install(None);
+    }
     if hammerspoon::available() {
+        println!();
         println!("→ Hammerspoon menu selector");
-        let _ = hammerspoon::install();
-    } else if cfg!(target_os = "macos") {
-        println!("→ Hammerspoon menu selector — skipped (needs Hammerspoon + Ghostty)");
-        println!("   Install it anyway with: aw install hammerspoon");
+        hammerspoon::install()?;
     }
     println!();
     println!("✅ Done. You may need to restart your shell.");

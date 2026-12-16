@@ -49,6 +49,8 @@ impl RestorePane {
 
 #[derive(Debug, Clone)]
 pub struct RestoreSession {
+    /// Append new background tabs only when Rex already restored this session.
+    existing_rex: Option<String>,
     pub session: String,
     /// Deduped by (agent, cwd, session_id), most recently active first.
     /// Never empty: sessions with no agent to resume are pruned, not
@@ -101,6 +103,7 @@ pub fn build_plan(
             continue;
         }
         plan.restore.push(RestoreSession {
+            existing_rex: None,
             session: name.clone(),
             panes,
         });
@@ -146,6 +149,38 @@ fn dedupe_panes(rec: &SessionRecord) -> Vec<RestorePane> {
     out
 }
 
+/// Inspect a copy so planning a repair cannot erase a record when a
+/// different workspace is successfully restored and the manifest saved.
+fn rex_repair(
+    name: &str,
+    saved: &SessionRecord,
+    pid: Option<u32>,
+    paths: &Paths,
+) -> Result<Option<RestoreSession>> {
+    let mut rec = saved.clone();
+    rec.observe_server(pid);
+    if rec.pending_codex.is_empty() || !paths.workspace_dir(&rec.workspace).is_dir() {
+        return Ok(None);
+    }
+    let Some((id, dirs)) = crate::rex::recovery_shells(name)? else {
+        return Ok(None);
+    };
+    // Reuse the ordinary grouping, age ordering and cwd fallback. A
+    // conversation seen in several directories should still launch once.
+    rec.panes = std::mem::take(&mut rec.pending_codex);
+    let mut seen = std::collections::HashSet::new();
+    let mut panes = dedupe_panes(&rec);
+    panes.retain(|p| {
+        p.agent == "codex" && !p.session_id.trim().is_empty()
+            && dirs.contains(&p.cwd) && seen.insert(p.session_id.clone())
+    });
+    Ok((!panes.is_empty()).then(|| RestoreSession {
+        session: name.to_owned(),
+        existing_rex: Some(id),
+        panes,
+    }))
+}
+
 pub fn run(dry_run: bool, per_minute: Option<u32>) -> Result<()> {
     let paths = Paths::from_env()?;
     let config = Config::load_or_default(&paths.config_file);
@@ -156,12 +191,29 @@ pub fn run(dry_run: bool, per_minute: Option<u32>) -> Result<()> {
         return Ok(());
     }
 
-    let live = crate::dash::tmux::list_session_names();
-    let live_pid = crate::dash::tmux::server_pid();
-    let plan = build_plan(&manifest, live.as_deref(), live_pid, |ws| {
+    let live = crate::mux::list_session_names();
+    let live_pid = crate::mux::server_pid();
+    if crate::mux::use_rex() && (live.is_none() || live_pid.is_none()) {
+        anyhow::bail!("cannot verify live Rex sessions, skipping recovery");
+    }
+    let mut plan = build_plan(&manifest, live.as_deref(), live_pid, |ws| {
         paths.workspace_dir(ws).is_dir()
     });
 
+    // An override without a placeholder cannot resume an exact thread.
+    let exact_codex = config.agent_config.resume_commands.get("codex")
+        .is_none_or(|cmd| cmd.contains("{session_id}"));
+    if crate::mux::use_rex() && exact_codex {
+        for name in std::mem::take(&mut plan.already_live) {
+            let saved = &manifest.sessions[&name];
+            if let Some(repair) = rex_repair(&name, saved, live_pid, &paths)? {
+                plan.restore.push(repair);
+            } else {
+                plan.already_live.push(name);
+            }
+        }
+        plan.restore.sort_by_key(|r| std::cmp::Reverse(r.panes[0].last_activity));
+    }
     for s in &plan.already_live {
         println!("⏭️  {} — already running", s);
     }
@@ -205,12 +257,7 @@ pub fn run(dry_run: bool, per_minute: Option<u32>) -> Result<()> {
         launches,
         pace_summary(launches, per_minute)
     );
-    let mut launcher = Launcher {
-        pacer: Pacer::new(per_minute),
-        launched: 0,
-        total: launches,
-        tty: std::io::IsTerminal::is_terminal(&std::io::stdout()),
-    };
+    let mut launcher = Launcher::new(per_minute, launches);
     let mut restored = 0usize;
     for r in &plan.restore {
         match restore_session(r, &config, &mut launcher) {
@@ -219,23 +266,22 @@ pub fn run(dry_run: bool, per_minute: Option<u32>) -> Result<()> {
                 // Re-key the manifest onto the fresh panes/server so a
                 // second crash resurrects the resurrected sessions too.
                 if let Some(rec) = manifest.sessions.get_mut(&r.session) {
-                    rec.server_pid = crate::dash::tmux::server_pid();
+                    rec.observe_server(crate::mux::server_pid());
                     rec.last_activity = crate::dash::state::now_epoch();
-                    rec.panes = new_panes
-                        .into_iter()
-                        .map(|(pane_id, p)| {
-                            (
-                                pane_id,
-                                PaneRecord {
-                                    agent: p.agent,
-                                    cwd: p.cwd,
-                                    session_id: p.session_id,
-                                    last_activity: crate::dash::state::now_epoch(),
-                                    window_id: p.window_id,
-                                },
-                            )
-                        })
-                        .collect();
+                    if r.existing_rex.is_none() {
+                        rec.panes.clear();
+                        rec.pending_codex.clear();
+                    }
+                    for (pane_id, p) in new_panes {
+                        rec.note_resumed(&p.session_id);
+                        rec.panes.insert(pane_id, PaneRecord {
+                            agent: p.agent,
+                            cwd: p.cwd,
+                            session_id: p.session_id,
+                            last_activity: crate::dash::state::now_epoch(),
+                            window_id: p.window_id,
+                        });
+                    }
                 }
                 // Saved per session, not once at the end: a paced run takes
                 // minutes, and an interrupted one must not forget the
@@ -255,7 +301,8 @@ pub fn run(dry_run: bool, per_minute: Option<u32>) -> Result<()> {
     }
     println!("✅ Restored {}/{} session(s)", restored, plan.restore.len());
     if restored > 0 {
-        println!("   Attach with `aw start <name>` or `tmux attach -t aw-<name>`.");
+        crate::rex::layout::auto();
+        println!("   Attach with `aw start <name>`.");
     }
     Ok(())
 }
@@ -309,7 +356,7 @@ impl Pacer {
 
 /// Paces agent launches and reports each one, so a run that takes minutes
 /// shows where it is and why it is waiting.
-struct Launcher {
+pub(super) struct Launcher {
     pacer: Pacer,
     launched: usize,
     total: usize,
@@ -317,9 +364,18 @@ struct Launcher {
 }
 
 impl Launcher {
+    pub(super) fn new(per_minute: u32, total: usize) -> Self {
+        Self {
+            pacer: Pacer::new(per_minute),
+            launched: 0,
+            total,
+            tty: std::io::IsTerminal::is_terminal(&std::io::stdout()),
+        }
+    }
+
     /// Block until the rate limit allows another launch, with a live
     /// countdown on a terminal (one line otherwise, so logs stay readable).
-    fn wait_turn(&self) {
+    pub(super) fn wait_turn(&self) {
         use std::io::Write;
         let mut left = self.pacer.delay(std::time::Instant::now());
         if left.is_zero() {
@@ -350,7 +406,7 @@ impl Launcher {
         let _ = std::io::stdout().flush();
     }
 
-    fn launched(&mut self, session: &str, agent: &str, cmd: &str) {
+    pub(super) fn launched(&mut self, session: &str, agent: &str, cmd: &str) {
         self.pacer.record(std::time::Instant::now());
         self.launched += 1;
         let width = self.total.to_string().len();
@@ -367,6 +423,9 @@ impl Launcher {
 }
 
 fn print_session_plan(r: &RestoreSession, config: &Config) {
+    if r.existing_rex.is_some() {
+        println!("{} — open in new background tabs in the existing Rex session", r.session);
+    }
     for p in &r.panes {
         match p.resume(config) {
             Some(cmd) => println!("🔁 {} — {} via `{}`", r.session, p.agent, cmd),
@@ -402,7 +461,7 @@ fn window_groups(panes: &[RestorePane]) -> Vec<Vec<&RestorePane>> {
 }
 
 /// Numeric part of a tmux pane id (`%44` -> 44); tmux hands them out in
-/// creation order. Unparseable ids sort last so they never become a lead.
+/// creation order. Rex block IDs retain the existing newest-first order.
 fn pane_ordinal(pane_id: &str) -> u64 {
     pane_id.trim_start_matches('%').parse().unwrap_or(u64::MAX)
 }
@@ -420,6 +479,7 @@ fn restore_session(
     launcher: &mut Launcher,
 ) -> Result<Vec<(String, RestorePane)>> {
     let mut out = Vec::new();
+    let mut rex_session = r.existing_rex.clone().unwrap_or_default();
     for (gi, group) in window_groups(&r.panes).into_iter().enumerate() {
         // Split off the newest pane rather than the lead, so the helpers keep
         // their original on-screen order (a split lands right after its
@@ -431,7 +491,13 @@ fn restore_session(
             if resume.is_some() {
                 launcher.wait_turn();
             }
-            let pane_id = if i > 0 {
+            let pane_id = if crate::mux::use_rex() {
+                let (id, win) = crate::rex::restore(
+                    &r.session, &mut rex_session, &last, &p.cwd, resume.as_deref(),
+                )?;
+                window = win;
+                id
+            } else if i > 0 {
                 let id = tmux_out(&[
                     "split-window", "-d", "-P", "-F", "#{pane_id}",
                     "-t", &last,
@@ -465,8 +531,10 @@ fn restore_session(
                 Some(cmd) => {
                     // Literal text then a separate Enter; tmux buffers the
                     // input until the pane's shell is ready to read it.
-                    tmux_out(&["send-keys", "-t", &pane_id, "-l", "--", &cmd])?;
-                    tmux_out(&["send-keys", "-t", &pane_id, "Enter"])?;
+                    if !crate::mux::use_rex() {
+                        tmux_out(&["send-keys", "-t", &pane_id, "-l", "--", &cmd])?;
+                        tmux_out(&["send-keys", "-t", &pane_id, "Enter"])?;
+                    }
                     launcher.launched(&r.session, &p.agent, &cmd);
                 }
                 None => println!("   {} — {} (no resume command; shell only)", r.session, p.agent),
@@ -482,7 +550,7 @@ fn restore_session(
             // Label the pane before its agent starts, so tmux bindings know which
             // conversation it holds from the outset. No pid: the agent is not
             // running yet. Its startup hook confirms the stamps and adds one.
-            crate::dash::tmux::stamp_pane(&pane_id, &p.agent, &p.session_id, None);
+            crate::mux::stamp_pane(&pane_id, &p.agent, &p.session_id, None);
 
             let mut restored = p.clone();
             restored.window_id = window.clone();
@@ -509,27 +577,30 @@ fn seeded_pane_state(
     st.cwd = p.cwd.clone();
     st.session_id = p.session_id.clone();
     st.last_activity = p.last_activity;
-    st.server_pid = crate::dash::tmux::server_pid();
+    st.server_pid = crate::mux::server_pid();
     st
 }
 
 /// Agent binaries we recognize in `pane_current_command` when no hook state
 /// exists for a pane (agent launched but no event fired yet, or hooks not
 /// installed for that agent).
-const KNOWN_AGENTS: &[&str] = &["claude", "codex", "opencode", "kimi", "pi"];
+pub(super) const KNOWN_AGENTS: &[&str] = &["claude", "codex", "opencode", "kimi", "pi"];
 
 /// `aw snapshot` — capture the *live* tmux truth into the resurrect
 /// manifest, on demand. Richer than the hook-driven records: it sees every
 /// `aw-*` window including plain shells. Run it before a planned shutdown,
 /// then `aw resurrect` after boot.
 pub fn snapshot() -> Result<()> {
-    let panes = match crate::dash::tmux::list_panes_with_metadata() {
-        crate::dash::tmux::PaneListing::Tmux(p) => p,
-        crate::dash::tmux::PaneListing::Unavailable => {
-            anyhow::bail!("no tmux server running — nothing to snapshot")
+    let panes = match crate::mux::list_panes_with_metadata() {
+        crate::mux::PaneListing::Live(p) => p,
+        crate::mux::PaneListing::Unavailable => {
+            anyhow::bail!("session server unavailable — nothing to snapshot")
         }
     };
-    let live_pid = crate::dash::tmux::server_pid();
+    let live_pid = crate::mux::server_pid();
+    if crate::mux::use_rex() && live_pid.is_none() {
+        anyhow::bail!("cannot verify Rex server, skipping snapshot");
+    }
     let mut manifest = SessionManifest::load();
 
     // Agent type + conversation id per pane. Seeded from what the manifest
@@ -542,7 +613,9 @@ pub fn snapshot() -> Result<()> {
     if let Ok(read) = std::fs::read_dir(crate::dash::panes_dir()?) {
         for d in read.flatten() {
             if let Ok(s) = crate::dash::state::PaneState::read(&d.path()) {
-                hook_info.insert(s.pane_id.clone(), (s.agent, s.session_id));
+                if !crate::mux::use_rex() || s.server_pid == live_pid {
+                    hook_info.insert(s.pane_id.clone(), (s.agent, s.session_id));
+                }
             }
         }
     }
@@ -563,7 +636,13 @@ pub fn snapshot() -> Result<()> {
         .flat_map(|r| r.panes.values())
         .filter(|p| !p.agent.is_empty())
         .count();
-    for (name, rec) in records {
+    for (name, mut rec) in records {
+        if crate::mux::use_rex() {
+            if let Some(old) = manifest.sessions.get_mut(&name) {
+                old.observe_server(live_pid);
+                rec.pending_codex = std::mem::take(&mut old.pending_codex);
+            }
+        }
         manifest.sessions.insert(name, rec);
     }
     manifest.save()?;
@@ -590,23 +669,24 @@ fn manifest_agent_hints(
 
 /// Pure core of `aw snapshot`: fold the live pane list into per-session
 /// records, enriched with hook-known agent/conversation info.
-fn build_snapshot_records(
-    panes: &[crate::dash::tmux::PaneInfo],
+pub(super) fn build_snapshot_records(
+    panes: &[crate::mux::PaneInfo],
     hook_info: &std::collections::HashMap<String, (String, String)>,
     server_pid: Option<u32>,
     now: u64,
 ) -> std::collections::BTreeMap<String, SessionRecord> {
     let mut out = std::collections::BTreeMap::new();
     for p in panes {
-        if !p.session.starts_with("aw-") {
+        if p.aw_sidebar || !p.session.starts_with("aw-") {
             continue;
         }
         let rec = out.entry(p.session.clone()).or_insert_with(|| SessionRecord {
-            workspace: p.session.trim_start_matches("aw-").to_string(),
+            workspace: p.session.strip_prefix("aw-").unwrap_or(&p.session).to_string(),
             cwd: p.path.clone(),
             server_pid,
             last_activity: now,
             panes: std::collections::BTreeMap::new(),
+            pending_codex: Default::default(),
         });
         let (agent, session_id) = match hook_info.get(&p.pane_id) {
             Some((a, sid)) => (a.clone(), sid.clone()),
@@ -669,6 +749,7 @@ mod tests {
             server_pid: pid,
             last_activity: 100,
             panes: map,
+            pending_codex: Default::default(),
         }
     }
 
@@ -733,7 +814,7 @@ mod tests {
 
     #[test]
     fn snapshot_records_enrich_from_hooks_then_command_and_skip_non_aw() {
-        use crate::dash::tmux::PaneInfo;
+        use crate::mux::PaneInfo;
         let pane = |id: &str, session: &str, command: &str| PaneInfo {
             pane_id: id.into(),
             session: session.into(),
@@ -744,6 +825,7 @@ mod tests {
             aw_agent: String::new(),
             aw_session_id: String::new(),
             aw_sidebar: false,
+            activity: None,
             window_id: "@4".into(),
         };
         let panes = vec![

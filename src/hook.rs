@@ -9,7 +9,7 @@ use anyhow::Result;
 
 use crate::cli::AgentKind;
 use crate::dash::state::{pane_state_path, PaneState, Status};
-use crate::dash::tmux;
+use crate::mux;
 
 pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> {
     let agent_name = match agent {
@@ -23,7 +23,7 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
         AgentKind::All => "agent",
     };
 
-    let pane_id = match tmux::current_pane() {
+    let pane_id = match mux::current_pane() {
         Some(p) => p,
         None => {
             // Not in tmux — silently no-op so a misconfigured hook doesn't
@@ -40,8 +40,9 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
 
     // Read JSON payload from stdin if any. Best-effort — agents that don't
     // write a payload (Claude on certain events, Codex SessionStart) work fine.
-    let stdin_payload = read_stdin_lossy();
-    let prompt_from_stdin = extract_prompt(&stdin_payload, agent_name);
+    let stdin_payload: serde_json::Value =
+        serde_json::from_str(&read_stdin_lossy()).unwrap_or_default();
+    let prompt_from_stdin = extract_prompt(&stdin_payload);
     let session_id_from_stdin = extract_session_id(&stdin_payload);
 
     // Load any existing state to preserve `last_prompt` across events that
@@ -50,7 +51,9 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
     let mut state = PaneState::read(&path).unwrap_or_else(|_| PaneState::new(&pane_id, agent_name));
     state.pane_id = pane_id.clone();
     let agent_pid = agent_pid();
-    if is_new_agent_run(&state, agent_name, agent_pid) {
+    if is_new_agent_run(&state, agent_name, agent_pid)
+        || (agent_name == "pi" && event == "session_start" && state.session_id.as_str() != session_id_from_stdin.as_deref().unwrap_or_default())
+    {
         // What we knew belonged to the previous run: carrying its conversation
         // id forward would label a Codex pane with a Claude conversation, or a
         // fresh Codex with the last one's.
@@ -61,14 +64,14 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
         state.agent_pid = agent_pid;
     }
     // Compaction re-fires SessionStart mid-turn; it is not a return to idle.
-    if !(event == "SessionStart" && payload_source(&stdin_payload).as_deref() == Some("compact")) {
+    if !(event == "SessionStart" && stdin_payload["source"].as_str() == Some("compact")) {
         state.status = status;
     }
     state.last_event = event.to_string();
     state.last_activity = crate::dash::state::now_epoch();
     // Stamp the owning tmux server: only a process on this same server may ever
     // garbage-collect this file.
-    state.server_pid = tmux::server_pid();
+    state.server_pid = mux::server_pid();
 
     // CLI flag wins; then stdin payload; otherwise keep prior.
     if let Some(p) = prompt {
@@ -100,12 +103,26 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
             state.cwd = p.display().to_string();
         }
     }
-    if state.session.is_empty() || state.session == "unknown" {
-        let s = tmux::pane_session(&pane_id);
-        if !s.is_empty() {
-            state.session = s;
+    let window = if mux::use_rex() {
+        // AGENT_WORKSPACE names the workspace root. Rex restores a shell
+        // in the agent's actual repository, which can be a subdirectory.
+        if let Some(cwd) = stdin_payload["cwd"].as_str()
+            .filter(|cwd| std::path::Path::new(cwd).is_absolute())
+        {
+            state.cwd = cwd.to_owned();
         }
-    }
+        let (session, window) = crate::rex::location(&pane_id).unwrap_or_default();
+        if !session.is_empty() {
+            state.workspace = session.strip_prefix("aw-").unwrap_or(&state.workspace).to_owned();
+            state.session = session;
+        }
+        window
+    } else {
+        if state.session.is_empty() || state.session == "unknown" {
+            state.session = crate::dash::tmux::pane_session(&pane_id);
+        }
+        crate::dash::tmux::pane_window(&pane_id)
+    };
 
     state.write_atomic(&path)?;
 
@@ -119,12 +136,12 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
         agent_name,
         &pane_id,
         &state.session_id,
-        &tmux::pane_window(&pane_id),
+        &window,
     );
 
     // Also stamp the pane itself, so tmux-side tooling can read what is running
     // here without knowing about our cache.
-    tmux::stamp_pane(&pane_id, agent_name, &state.session_id, agent_pid);
+    mux::stamp_pane(&pane_id, agent_name, &state.session_id, agent_pid);
 
     // Fire a notification on transition into `waiting`. Cheap and per-event;
     // we don't try to dedupe.
@@ -163,11 +180,12 @@ fn map_event(agent: &str, event: &str) -> Option<Status> {
         ("claude", "Notification") => Some(Status::Waiting),
         ("claude", "Stop") => Some(Status::Idle),
 
-        ("codex", "SessionStart") => Some(Status::Idle),
+        ("codex" | "opencode" | "kimi", "SessionStart") => Some(Status::Idle),
         ("codex", "UserPromptSubmit") => Some(Status::Working),
         ("codex", "PreToolUse") => Some(Status::Working),
         ("codex", "Stop") => Some(Status::Idle),
 
+        ("pi", "session_start") => Some(Status::Idle),
         ("pi", "agent_start") => Some(Status::Working),
         ("pi", "input") => Some(Status::Working),
         ("pi", "agent_end") => Some(Status::Idle),
@@ -189,11 +207,7 @@ fn map_event(agent: &str, event: &str) -> Option<Status> {
 /// For Claude this is the id to fork. Hooks fired inside a Task sub-agent
 /// report the parent conversation's `session_id` (observed on Claude Code
 /// 2.1.330), so it is safe to record.
-fn extract_session_id(payload: &str) -> Option<String> {
-    if payload.trim().is_empty() {
-        return None;
-    }
-    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
+fn extract_session_id(v: &serde_json::Value) -> Option<String> {
     for key in ["session_id", "sessionId", "rollout_id"] {
         if let Some(s) = v.get(key).and_then(|v| v.as_str()) {
             if !s.is_empty() {
@@ -226,13 +240,13 @@ fn nearest_non_shell(start: u32, parent: impl Fn(u32) -> Option<(u32, String)>) 
     None
 }
 
-fn is_shell(comm: &str) -> bool {
+pub(crate) fn is_shell(comm: &str) -> bool {
     let base = comm
         .rsplit('/')
         .next()
         .unwrap_or(comm)
         .trim_start_matches('-');
-    matches!(base, "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh")
+    matches!(base, "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh" | "nu")
 }
 
 fn ps_parent(pid: u32) -> Option<(u32, String)> {
@@ -245,22 +259,13 @@ fn ps_parent(pid: u32) -> Option<(u32, String)> {
     Some((ppid.trim().parse().ok()?, comm.trim().to_string()))
 }
 
-fn payload_source(payload: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-    v.get("source")?.as_str().map(str::to_string)
-}
-
 fn read_stdin_lossy() -> String {
     let mut buf = String::new();
     let _ = std::io::stdin().read_to_string(&mut buf);
     buf
 }
 
-fn extract_prompt(payload: &str, _agent: &str) -> Option<String> {
-    if payload.trim().is_empty() {
-        return None;
-    }
-    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
+fn extract_prompt(v: &serde_json::Value) -> Option<String> {
     // Try common fields used by Claude Code (`prompt`) and Codex
     // (`user_prompt` or `prompt` depending on version).
     for key in ["prompt", "user_prompt", "text", "input"] {
@@ -330,6 +335,6 @@ mod tests {
     #[test]
     fn sub_agent_payload_keeps_the_parent_session_id() {
         let payload = r#"{"session_id":"parent","agent_id":"a1","agent_type":"general-purpose","hook_event_name":"PreToolUse"}"#;
-        assert_eq!(extract_session_id(payload).as_deref(), Some("parent"));
+        assert_eq!(extract_session_id(&serde_json::from_str(payload).unwrap()).as_deref(), Some("parent"));
     }
 }

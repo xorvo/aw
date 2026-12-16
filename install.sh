@@ -5,7 +5,7 @@
 # it and seeds `~/.agent-workspaces/config.yaml`.
 #
 # After this runs, the user can `aw install all` to wire shell integration,
-# agent hooks, and tmux key bindings.
+# agent hooks, and Rex or tmux key bindings.
 
 set -euo pipefail
 
@@ -41,7 +41,8 @@ if [[ ":$PATH:" != *":$AW_BIN_DIR:"* ]]; then
 fi
 
 echo "Next steps:"
-echo "  • aw install all      Shell integration, agent hooks, tmux bindings, serve-at-login"
+echo "  • aw migrate --dry-run   Preview moving existing tmux sessions to Rex"
+echo "  • aw install all      Shell integration, agent hooks, Rex or tmux bindings"
 echo "  • aw edit-config      Edit your repos / local files config"
 echo "  • aw init             Materialize a base from your config"
 echo "  • aw create my-task   Create a workspace"

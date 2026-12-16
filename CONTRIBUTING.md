@@ -10,8 +10,10 @@ aw/
 │   ├── cli.rs             # subcommand surface
 │   ├── workspace/         # init / create / list / start / delete / sync / edit-*
 │   ├── shell/             # shell-init, completions, _detect-workspace
-│   ├── install/           # `aw install ...` (shell rc, hooks, tmux bindings)
-│   ├── dash/              # popup TUI, sidebar, hook state, tmux merge
+│   ├── install/           # `aw install ...` (shell rc, hooks, Rex or tmux bindings)
+│   ├── dash/              # popup TUI, sidebar, hook state, live pane merge
+│   ├── mux.rs             # session backend selection
+│   ├── rex.rs, rex/       # Rex CLI and workspace panels
 │   ├── hook.rs            # `aw hook` (agent state writer)
 │   ├── self_update.rs     # `aw self update|check`
 │   ├── config.rs          # config.yaml parser
@@ -24,7 +26,7 @@ aw/
 │   └── snapshots/         # insta golden files, committed
 ├── docs/
 │   ├── dash.md            # dashboard reference (state schema, keys, hook contract)
-│   └── *.md               # resurrect, serve, shell integration, …
+│   └── *.md               # resurrect, shell integration, …
 ├── .github/workflows/
 │   ├── ci.yml             # CI: cargo test on every push / PR
 │   └── release.yml        # CI: build + publish macOS/Linux tarballs on `v*` tag
@@ -93,7 +95,9 @@ git tag -a "$TAG" -m "$TAG"
 git push origin main "$TAG"
 ```
 
-The push of the tag triggers `.github/workflows/release.yml`. You can
+The tag triggers `.github/workflows/release.yml`. The workflow runs the
+locked CI suite, including the sandboxed [migration tests](tests/migrate.rs),
+before building or publishing any release assets. You can
 follow it at `https://github.com/xorvo/aw/actions`. It typically takes
 3–5 minutes.
 

@@ -10,8 +10,8 @@
 //! Writers: `aw hook` (every agent event), `aw start` / the dash open path
 //! (session creation), `aw delete` (removal), and the dash snapshot loader
 //! (dead-pane pruning). Writes are read-modify-write with an atomic rename;
-//! concurrent hooks can race and the last writer wins — acceptable, since
-//! every field is a freshness signal the next event re-writes.
+//! concurrent hook writers take a shared lock file across the whole update
+//! so a burst of SessionStart events cannot overwrite sibling records.
 //!
 //! ## Deliberate kill vs. crash
 //!
@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PaneRecord {
     pub agent: String,
     pub cwd: String,
@@ -48,7 +48,7 @@ pub struct PaneRecord {
     pub window_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionRecord {
     pub workspace: String,
     /// Workspace directory the session was rooted in (`new-session -c`).
@@ -61,9 +61,31 @@ pub struct SessionRecord {
     /// they are re-keyed to the newly created panes.
     #[serde(default)]
     pub panes: BTreeMap<String, PaneRecord>,
+    /// Exact Codex conversations from the last Rex server. Keep them out
+    /// of live pane hints and GC while Rex restores shells and other agents.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_codex: BTreeMap<String, PaneRecord>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+impl SessionRecord {
+    pub fn observe_server(&mut self, pid: Option<u32>) {
+        let Some(pid) = pid else { return };
+        if crate::mux::use_rex() && self.server_pid.is_some_and(|old| old != pid) {
+            for (id, pane) in std::mem::take(&mut self.panes) {
+                if pane.agent == "codex" && !pane.session_id.trim().is_empty() {
+                    self.pending_codex.insert(id, pane);
+                }
+            }
+        }
+        self.server_pid = Some(pid);
+    }
+
+    pub fn note_resumed(&mut self, sid: &str) {
+        self.pending_codex.retain(|_, p| p.session_id != sid);
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SessionManifest {
     #[serde(default = "schema_version_1")]
     pub schema_version: u32,
@@ -78,6 +100,15 @@ fn schema_version_1() -> u32 {
 
 pub fn manifest_path() -> Result<PathBuf> {
     Ok(crate::dash::state_root()?.join("sessions.json"))
+}
+
+/// Lock a stable file, since sessions.json itself is replaced by rename.
+pub fn lock() -> Result<std::fs::File> {
+    let root = crate::dash::state_root()?;
+    std::fs::create_dir_all(&root)?;
+    let file = std::fs::File::options().create(true).append(true).open(root.join("sessions.lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 impl SessionManifest {
@@ -97,14 +128,14 @@ impl SessionManifest {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("mkdir {}", parent.display()))?;
         }
-        let tmp = path.with_extension("json.tmp");
+        let mut tmp = tempfile::NamedTempFile::new_in(crate::dash::state_root()?)?;
         let mut me = self.clone();
         me.schema_version = 1;
         let raw = serde_json::to_string_pretty(&me)? + "\n";
-        std::fs::write(&tmp, raw)
-            .with_context(|| format!("write {}", tmp.display()))?;
-        std::fs::rename(&tmp, &path)
-            .with_context(|| format!("rename {} -> {}", tmp.display(), path.display()))
+        use std::io::Write;
+        tmp.write_all(raw.as_bytes())?;
+        tmp.persist(&path).with_context(|| format!("save {}", path.display()))?;
+        Ok(())
     }
 
     fn session_entry(&mut self, session: &str, workspace: &str, cwd: &str) -> &mut SessionRecord {
@@ -116,6 +147,7 @@ impl SessionManifest {
                 server_pid: None,
                 last_activity: 0,
                 panes: BTreeMap::new(),
+                pending_codex: BTreeMap::new(),
             })
     }
 }
@@ -124,15 +156,14 @@ impl SessionManifest {
 /// creation, before any agent has fired a hook.
 pub fn record_session(session: &str, workspace: &str, cwd: &str) {
     let now = crate::dash::state::now_epoch();
-    let pid = crate::dash::tmux::server_pid();
+    let pid = crate::mux::server_pid();
+    let Ok(_guard) = lock() else { return };
     let mut m = SessionManifest::load();
     let rec = m.session_entry(session, workspace, cwd);
     rec.workspace = workspace.to_string();
     rec.cwd = cwd.to_string();
     rec.last_activity = now;
-    if pid.is_some() {
-        rec.server_pid = pid;
-    }
+    rec.observe_server(pid);
     let _ = m.save();
 }
 
@@ -154,15 +185,17 @@ pub fn record_pane(
         return;
     }
     let now = crate::dash::state::now_epoch();
-    let pid = crate::dash::tmux::server_pid();
+    let pid = crate::mux::server_pid();
+    let Ok(_guard) = lock() else { return };
     let mut m = SessionManifest::load();
     let rec = m.session_entry(session, workspace, cwd);
     if !workspace.is_empty() {
         rec.workspace = workspace.to_string();
     }
     rec.last_activity = now;
-    if pid.is_some() {
-        rec.server_pid = pid;
+    rec.observe_server(pid);
+    if agent == "codex" {
+        rec.note_resumed(session_id);
     }
     let window_id = match rec.panes.get(pane_id) {
         Some(prev) if window_id.is_empty() => prev.window_id.clone(),
@@ -210,6 +243,7 @@ pub fn agent_hints(
 /// Drop a session entirely (workspace deleted, or pruned as deliberately
 /// killed). No-op if absent.
 pub fn remove_session(session: &str) {
+    let Ok(_guard) = lock() else { return };
     let mut m = SessionManifest::load();
     if m.sessions.remove(session).is_some() {
         let _ = m.save();
@@ -236,6 +270,7 @@ pub fn prune_with_live_server(
         Some(p) => p,
         None => return,
     };
+    let Ok(_guard) = lock() else { return };
     let mut m = SessionManifest::load();
     let mut dirty = false;
     m.sessions.retain(|name, rec| {
@@ -290,6 +325,7 @@ mod tests {
                 server_pid: *pid,
                 last_activity: 100,
                 panes: BTreeMap::new(),
+                pending_codex: BTreeMap::new(),
             };
             for (pane, agent) in *panes {
                 rec.panes.insert(

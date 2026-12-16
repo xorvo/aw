@@ -93,6 +93,10 @@ pub struct PaneState {
     /// Not persisted; recomputed on every load.
     #[serde(skip)]
     pub agent_known: bool,
+    /// Only set when a live Rex program report won the merge. A saved hook
+    /// can go stale, whereas a program report stays valid until cleared.
+    #[serde(skip)]
+    pub native_activity: bool,
     /// True iff `pinned/<workspace>` sentinel exists. Workspace-level pin
     /// (every pane in the same workspace shares the same value). Not
     /// persisted on the pane; we read the sentinel directory on load.
@@ -118,6 +122,7 @@ impl PaneState {
             label: String::new(),
             pinned: false,
             agent_known: !agent.is_empty(),
+            native_activity: false,
             window_id: String::new(),
             server_pid: None,
             agent_pid: None,
@@ -133,6 +138,9 @@ impl PaneState {
 
     /// What this pane can honestly be said to be doing right now.
     pub fn shown(&self, now: u64) -> crate::dash::render::Shown {
+        if self.native_activity && self.status == Status::Working {
+            return crate::dash::render::Shown::Working;
+        }
         crate::dash::render::shown_status(self.status, self.last_activity, now)
     }
 
@@ -251,26 +259,26 @@ impl Snapshot {
         }
 
         // (2) Ask tmux. Authoritative when reachable.
-        let listing = crate::dash::tmux::list_panes_with_metadata();
+        let listing = crate::mux::list_panes_with_metadata();
 
         let mut entries = Vec::new();
         let mut dormant: Vec<DormantWorkspace> = Vec::new();
         match listing {
-            crate::dash::tmux::PaneListing::Tmux(panes) => {
+            crate::mux::PaneListing::Live(panes) => {
                 let live_ids: std::collections::HashSet<String> =
                     panes.iter().map(|p| p.pane_id.clone()).collect();
                 // Third source for "which agent is this?", after hook state and
                 // the `@aw_agent` stamp: what the manifest recorded for this
                 // pane under this same server. Covers panes that predate the
                 // stamping, which would otherwise be indistinguishable from
-                // plain shells and vanish from the switcher.
+                // plain shells and vanish from the Hammerspoon menu.
                 //
                 // Computed only when some pane actually needs it. It costs a
                 // file read plus a tmux round-trip, and this runs on every dash
                 // tick — a fully stamped or fully hooked server should pay
                 // nothing. (Skipping it also keeps first paint quick enough for
                 // the sidebar test's window, which is how the cost surfaced.)
-                let live_server_pid = crate::dash::tmux::server_pid();
+                let live_server_pid = crate::mux::server_pid();
                 let needs_hints = panes.iter().any(|tp| {
                     tp.session.starts_with("aw-")
                         && tp.aw_agent.is_empty()
@@ -279,7 +287,7 @@ impl Snapshot {
                 let hints = if needs_hints {
                     crate::manifest::agent_hints(
                         &crate::manifest::SessionManifest::load(),
-                        crate::dash::tmux::server_pid(),
+                        live_server_pid,
                     )
                 } else {
                     std::collections::BTreeMap::new()
@@ -312,7 +320,14 @@ impl Snapshot {
                     // is searchable via `/`, even after the hook has
                     // stamped `agent = "claude"` over the JSON.
                     let label = crate::dash::tmux::label_from_tmux(tp);
-                    let row = match hook_state.remove(&tp.pane_id) {
+                    // A Rex block can survive a server restart. Hooks from
+                    // its former process must not turn a restored shell into
+                    // a second agent or hide its new neighbor.
+                    let hook = hook_state.remove(&tp.pane_id).filter(|s| {
+                        !crate::mux::use_rex() || live_server_pid.is_none()
+                            || s.server_pid.is_none() || s.server_pid == live_server_pid
+                    });
+                    let mut row = match hook {
                         Some(mut s) => {
                             // Refresh ground-truth fields from tmux; keep
                             // hook-derived ones (status, last_event,
@@ -353,6 +368,7 @@ impl Snapshot {
                             label,
                             pinned: pinned_now,
                             agent_known: agent_for(tp, &hints).is_some(),
+                            native_activity: false,
                             window_id: tp.window_id.clone(),
                             lead_pane: String::new(),
                             spawned: 0,
@@ -362,6 +378,14 @@ impl Snapshot {
                             agent_pid: None,
                         },
                     };
+                    if let Some((status, at)) = tp.activity {
+                        if at >= row.last_activity {
+                            row.native_activity = true;
+                            row.status = status;
+                            row.last_activity = at;
+                            row.last_event = "Rex".into();
+                        }
+                    }
                     entries.push(row);
                 }
 
@@ -386,7 +410,7 @@ impl Snapshot {
                             recorded,
                             live_server_pid,
                             &live_ids,
-                            crate::dash::tmux::pane_is_gone,
+                            crate::mux::pane_is_gone,
                             pid_is_alive,
                             false, // automatic path: never guess about unstamped files
                         ) {
@@ -409,7 +433,7 @@ impl Snapshot {
                     crate::manifest::prune_with_live_server(
                         &live_sessions,
                         &live_windows,
-                        crate::dash::tmux::server_pid(),
+                        live_server_pid,
                     );
                 }
 
@@ -423,7 +447,7 @@ impl Snapshot {
                     .collect();
                 dormant = compute_dormant(&active_workspaces, &pinned_workspaces);
             }
-            crate::dash::tmux::PaneListing::Unavailable => {
+            crate::mux::PaneListing::Unavailable => {
                 // Fall back to file-only. Don't auto-gc — without tmux's
                 // word we can't tell live from dead.
                 for (_, mut s) in hook_state.drain() {
@@ -543,26 +567,28 @@ fn audit(line: &str) {
 /// — no agent has to report its children, and nothing couples to a particular
 /// agent's internals.
 ///
-/// The lead is the numerically lowest pane id in the window. tmux hands out
-/// pane ids monotonically and never reuses them within a server, so the lowest
-/// is the pane the window started with and every other pane was split off it
-/// later. Pane *index* would be wrong here: it tracks on-screen position, which
-/// moves when panes are rearranged.
+/// tmux pane numbers encode creation order. Rex block IDs are opaque.
+/// Prefer an agent with observed activity over an unstarted agent or
+/// shell, keeping Rex's tab order for ties.
 pub fn assign_group_leads(entries: &mut [PaneState]) {
-    use std::collections::HashMap;
     let mut lead: HashMap<String, (u64, String)> = HashMap::new();
     for e in entries.iter() {
         if e.window_id.is_empty() {
             continue;
         }
-        let n = pane_ordinal(&e.pane_id);
-        lead.entry(e.window_id.clone())
-            .and_modify(|best| {
-                if n < best.0 {
-                    *best = (n, e.pane_id.clone());
-                }
-            })
-            .or_insert((n, e.pane_id.clone()));
+        let rank = if e.pane_id.starts_with("block:") {
+            match (e.agent_known, e.last_activity) {
+                (false, _) => 2,
+                (true, 0) => 1,
+                (true, _) => 0,
+            }
+        } else {
+            e.pane_id.trim_start_matches('%').parse().unwrap_or(u64::MAX)
+        };
+        let best = lead.entry(e.window_id.clone()).or_insert_with(|| (rank, e.pane_id.clone()));
+        if rank < best.0 {
+            *best = (rank, e.pane_id.clone());
+        }
     }
     for e in entries.iter_mut() {
         e.lead_pane = match lead.get(&e.window_id) {
@@ -587,12 +613,6 @@ pub fn assign_group_leads(entries: &mut [PaneState]) {
             0
         };
     }
-}
-
-/// Numeric part of a tmux pane id (`%44` -> 44) for creation-order comparison.
-/// An unparseable id sorts last so it can never masquerade as a lead.
-fn pane_ordinal(pane_id: &str) -> u64 {
-    pane_id.trim_start_matches('%').parse().unwrap_or(u64::MAX)
 }
 
 /// Should this pane's state file be deleted?
@@ -685,7 +705,7 @@ pub(crate) fn pid_is_alive(pid: u32) -> bool {
 /// agent named "zsh", and an un-hooked Claude pane would be named after its
 /// version string.
 fn agent_for(
-    tp: &crate::dash::tmux::PaneInfo,
+    tp: &crate::mux::PaneInfo,
     hints: &std::collections::BTreeMap<String, (String, String)>,
 ) -> Option<String> {
     if !tp.aw_agent.is_empty() {

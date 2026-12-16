@@ -11,7 +11,6 @@
 //! a hint.
 
 use std::collections::HashSet;
-use std::process::Command;
 
 use anyhow::Result;
 
@@ -62,19 +61,10 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// Names of currently-live tmux sessions, restricted to ones starting with
-/// `aw-`. Empty if tmux isn't on PATH or no server is running.
 fn live_aw_sessions() -> HashSet<String> {
-    let out = Command::new("tmux")
-        .args(["list-sessions", "-F", "#{session_name}"])
-        .output();
-    let raw = match out {
-        Ok(o) if o.status.success() => o.stdout,
-        _ => return HashSet::new(),
-    };
-    String::from_utf8_lossy(&raw)
-        .lines()
+    crate::mux::list_session_names()
+        .unwrap_or_default()
+        .into_iter()
         .filter(|s| s.starts_with("aw-"))
-        .map(String::from)
         .collect()
 }

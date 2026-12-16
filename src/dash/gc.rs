@@ -4,12 +4,13 @@ use std::collections::HashSet;
 
 use anyhow::Result;
 
-use crate::dash::{panes_dir, parked_dir, tmux};
+use crate::dash::{panes_dir, parked_dir};
+use crate::mux;
 
 /// Returns the number of stale files removed.
 pub fn run() -> Result<usize> {
-    let live: HashSet<String> = tmux::list_pane_ids().into_iter().collect();
-    let live_pid = tmux::server_pid();
+    let live: HashSet<String> = mux::list_pane_ids().into_iter().collect();
+    let live_pid = mux::server_pid();
 
     let mut removed = 0;
 
@@ -43,7 +44,7 @@ pub fn run() -> Result<usize> {
                 recorded,
                 live_pid,
                 &live,
-                tmux::pane_is_gone,
+                mux::pane_is_gone,
                 crate::dash::state::pid_is_alive,
                 true, // explicit request: also clean up pre-stamp leftovers
             ) {

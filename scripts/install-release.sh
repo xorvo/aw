@@ -141,7 +141,8 @@ Available builds are listed at https://github.com/$REPO/releases/tag/$version
 
     say ""
     say "Next steps:"
-    say "  • aw install all      Shell integration, agent hooks, tmux bindings, serve-at-login"
+    say "  • aw migrate --dry-run   Preview moving existing tmux sessions to Rex"
+    say "  • aw install all      Shell integration, agent hooks, Rex or tmux bindings"
     say "  • aw edit-config      Point aw at the repos you work in"
     say "  • aw init             Materialize a base workspace"
     say "  • aw create my-task   Create a workspace"

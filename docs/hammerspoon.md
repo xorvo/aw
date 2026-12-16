@@ -1,18 +1,12 @@
-# Hammerspoon menu selector (optional)
+# Hammerspoon menu selector
 
-A system-wide picker for your `aw` agents: hit a hotkey anywhere in macOS, get
-a fuzzy-searchable list of agents active in the last 24 hours, pick one, land
-in its tmux pane. If a Ghostty window is already attached it is reused and
-focused; if none is, a new one opens.
+Use a global hotkey on macOS to search recent agents from any app.
+The picker requires [Hammerspoon](https://www.hammerspoon.org) and either
+Rex or [Ghostty](https://ghostty.org) with tmux.
 
-It lists **only `aw`-managed agents** — the panes inside `aw-*` tmux sessions.
-An agent you started directly in a terminal window isn't tracked by `aw` and
-won't appear.
-
-Strictly optional, and needs two apps `aw` does not otherwise depend on:
-
-- [Hammerspoon](https://www.hammerspoon.org) — the macOS automation host
-- [Ghostty](https://ghostty.org) — the terminal
+For Rex, set `aw backend rex` and enable Remote Control in Rex settings.
+The picker uses `aw focus` to jump to a Rex block. The Ghostty window
+matching and tmux title settings below apply only to tmux.
 
 ## Install
 
@@ -21,11 +15,11 @@ aw install hammerspoon            # installs regardless of what's present
 aw install hammerspoon --uninstall
 ```
 
-`aw install all` runs this step **only when both apps are found** in
-`/Applications`, `/System/Applications`, or `~/Applications`, so it never nags
-anyone who doesn't use them. Asking for it by name skips that check, which is
-what you want when setting up before the apps land, or on a machine you're
-provisioning.
+`aw install all` includes the menu when Hammerspoon and the active
+backend’s terminal app are installed. For Rex, run it inside Rex or
+select Rex with `aw backend rex`. For tmux, the menu uses Ghostty.
+In auto mode, the global menu uses the backend active at installation.
+An explicit backend preference still takes priority.
 
 Two files, both idempotent:
 
@@ -137,13 +131,13 @@ across every running instance, so nothing gets lost in the meantime.
 
 ## The data contract
 
-The Lua shells out to exactly one `aw` command:
+The menu loads its entries with this command.
 
 ```bash
 aw switch --json
 ```
 
-which prints the same list, filter, and order as the `aw switch` TUI:
+The most recently active agents appear first. Each entry includes the pane ID used to focus it.
 
 ```json
 [
@@ -156,15 +150,17 @@ which prints the same list, filter, and order as the `aw switch` TUI:
     "status": "waiting",
     "last_activity": 1789882344,
     "age_secs": 120,
-    "age": "2m"
+    "age": "2m",
+    "shown": "waiting",
+    "spawned": 0
   }
 ]
 ```
 
-`session` is what a GUI caller matches against a window title. `name` is the
-pane name the cards show, which `aw dash json` cannot give you — `PaneState`
-marks that field `#[serde(skip)]` because it is recomputed from tmux on every
-load.
+`name` is the current pane label or the agent name if the label is
+unavailable. `shown` drives the status indicator. For Rex, the menu
+runs `aw focus <pane_id>`. For tmux, it matches `session` against the
+Ghostty window title.
 
 Use it for any other launcher too (Raycast, Alfred, skhd); the Lua is a
 reference implementation, not the only possible client.

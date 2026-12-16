@@ -80,6 +80,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
+    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
     'list:List all workspaces' 'ls:List all workspaces'
@@ -90,7 +91,8 @@ _aw() {
     'edit-base:Open a base workspace in editor'
     'sync:Sync repos in current workspace'
     'open-home:Open install dir'
-    'dash:Tmux-based agent dashboard'
+    'migrate:Move tmux workspaces to Rex' 'snapshot:Save live sessions' 'resurrect:Restore lost sessions'
+    'switch:List recent agents as JSON' 'dash:Agent dashboard'
     'hook:Agent state writer (called by hooks)'
     'shell-init:Print shell hook for eval'
     'completions:Print shell completions'
@@ -101,6 +103,8 @@ _aw() {
     return
   fi
   case ${words[2]} in
+    (backend) _values backend rex tmux auto ;;
+    (layout) _values layout on off status ;;
     (start|enter|open|delete|rm)
       __aw_workspaces ;;
     (edit-base)
@@ -109,6 +113,7 @@ _aw() {
       if (( CURRENT == 3 )); then __aw_bases; fi ;;
     (create)
       _arguments '--base[base name]:base:__aw_bases' '*::name:' ;;
+    (switch) _arguments '--json[print recent agents for launchers]' ;;
     (dash)
       if (( CURRENT == 3 )); then
         local -a sub=(sidebar status-line next-ready park json gc)
@@ -116,7 +121,7 @@ _aw() {
       fi ;;
     (install)
       if (( CURRENT == 3 )); then
-        local -a sub=(shell hooks tmux-bindings all)
+        local -a sub=(shell hooks tmux-bindings rex-bindings hammerspoon all)
         _describe 'install subcommand' sub
       elif [[ ${words[3]} == hooks ]]; then
         _arguments '--agent[which agent to wire]:agent:(claude codex pi all)'
@@ -196,12 +201,14 @@ __aw_complete() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local subs="init create list ls start enter open delete rm config edit-config edit-base sync open-home dash hook shell-init completions install"
+  local subs="backend layout focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") ); return 0
   fi
 
   case "$cmd" in
+    layout) COMPREPLY=( $(compgen -W "on off status" -- "$cur") ) ;;
+    backend) COMPREPLY=( $(compgen -W "rex tmux auto" -- "$cur") ) ;;
     start|enter|open|delete|rm)
       COMPREPLY=( $(compgen -W "$(command aw _list-workspaces 2>/dev/null)" -- "$cur") ) ;;
     edit-base|init)
@@ -212,11 +219,13 @@ __aw_complete() {
       else
         COMPREPLY=( $(compgen -W "--base" -- "$cur") )
       fi ;;
+    switch)
+      [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "--json" -- "$cur") ) ;;
     dash)
       [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "sidebar status-line next-ready park json gc" -- "$cur") ) ;;
     install)
       if [ "$COMP_CWORD" -eq 2 ]; then
-        COMPREPLY=( $(compgen -W "shell hooks tmux-bindings all" -- "$cur") )
+        COMPREPLY=( $(compgen -W "shell hooks tmux-bindings rex-bindings hammerspoon all" -- "$cur") )
       elif [ "$prev" = "--agent" ]; then
         COMPREPLY=( $(compgen -W "claude codex pi all" -- "$cur") )
       elif [ "$prev" = "--shell" ]; then
@@ -271,14 +280,17 @@ __aw_chpwd
 # ---------- Tab completion ----------
 complete -c aw -f
 # Subcommands.
-complete -c aw -n '__fish_use_subcommand' -a 'init create list ls start enter open delete rm config edit-config edit-base sync open-home dash hook shell-init completions install'
+complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status'
+complete -c aw -n '__fish_seen_subcommand_from backend' -a 'rex tmux auto'
+complete -c aw -n '__fish_use_subcommand' -a 'backend layout focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
 # Dynamic args.
 complete -c aw -n '__fish_seen_subcommand_from start enter open delete rm' -a '(command aw _list-workspaces 2>/dev/null)'
 complete -c aw -n '__fish_seen_subcommand_from edit-base init'             -a '(command aw _list-bases 2>/dev/null)'
 complete -c aw -n '__fish_seen_subcommand_from create' -l base -d 'base name' -xa '(command aw _list-bases 2>/dev/null)'
+complete -c aw -n '__fish_seen_subcommand_from switch' -l json -d 'print recent agents for launchers'
 # Dash / install / hook value-enums.
 complete -c aw -n '__fish_seen_subcommand_from dash' -a 'sidebar status-line next-ready park json gc'
-complete -c aw -n '__fish_seen_subcommand_from install' -a 'shell hooks tmux-bindings all'
+complete -c aw -n '__fish_seen_subcommand_from install' -a 'shell hooks tmux-bindings rex-bindings hammerspoon all'
 complete -c aw -n '__fish_seen_subcommand_from install' -l agent -xa 'claude codex pi all'
 complete -c aw -n '__fish_seen_subcommand_from install' -l shell -xa 'zsh bash fish'
 complete -c aw -n '__fish_seen_subcommand_from shell-init completions' -a 'zsh bash fish'

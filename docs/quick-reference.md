@@ -14,7 +14,11 @@ aw create task2 --base test  # Create from 'test' base
 # Manage workspaces
 aw list                # List all workspaces
 aw start my-workspace  # Enter workspace (type 'exit' to leave)
-aw start task --tmux   # Start in tmux session
+aw start task --no-tmux  # Enter without opening a terminal session
+aw backend             # Show saved and active backends
+aw migrate --dry-run   # Preview the move from live tmux sessions to Rex
+aw migrate             # Resume agents in Rex and switch after verification
+aw backend tmux        # Return to tmux
 aw delete workspace    # Delete a workspace
 
 # Configuration and Setup

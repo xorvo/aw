@@ -15,7 +15,7 @@ e.g.  ![aw dash](docs/img/dash.png)
   of your repos with its own working tree. Three Claudes can refactor the
   same codebase at the same time without stepping on each other.
 - **One place to see them all.** `aw dash` shows every agent across every
-  workspace in a tmux popup — what they're working on, who's waiting for
+  workspace in a Rex or tmux popup — what they're working on, who's waiting for
   input, who's idle. Press `enter` to jump to any of them.
 - **Built for the agents that actually ship.** Hooks for [Claude
   Code](https://www.anthropic.com/claude-code), Codex, and pi out of the
@@ -27,7 +27,7 @@ e.g.  ![aw dash](docs/img/dash.png)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xorvo/aw/main/scripts/install-release.sh | sh
-aw install all          # shell hook + agent hooks + tmux bindings
+aw install all          # shell hook + agent hooks + Rex or tmux bindings
 ```
 
 It drops a prebuilt binary in `~/.local/bin`, checked against the
@@ -49,7 +49,8 @@ git clone https://github.com/xorvo/aw && cd aw && ./install.sh
 aw install all
 ```
 
-Upgrade later with `brew upgrade aw` or `aw self update`.
+Upgrade with `brew upgrade aw` or `aw self update`. Coming from v1?
+Read the [v2 upgrade guide](docs/migrate.md) before switching terminals.
 
 ### Platform notes
 
@@ -57,9 +58,8 @@ Upgrade later with `brew upgrade aw` or `aw self update`.
 
 | | macOS | Linux |
 | --- | --- | --- |
-| `aw serve` at login (`aw install service`) | launchd LaunchAgent | systemd user unit — add `loginctl enable-linger` to survive logout |
 | Desktop notifications | Notification Center | D-Bus (`notify-send` stack) |
-| `aw install hammerspoon` menu selector | ✓ | — (use `aw switch` or the phone remote) |
+| `aw install hammerspoon` menu selector | ✓ | — (use `aw dash`) |
 | Install via Homebrew tap | ✓ | — (release tarball or source) |
 
 ## 60-second quickstart
@@ -68,22 +68,133 @@ Upgrade later with `brew upgrade aw` or `aw self update`.
 aw edit-config          # tell aw which repos to clone (one-time)
 aw init                 # materialize the 'default' base workspace
 aw create my-task       # spin up an isolated workspace from the base
-aw start my-task        # cd in (auto-activates env, opens tmux)
+aw start my-task        # cd in (auto-activates env, opens a session)
 aw dash                 # see live agent state across all workspaces
 ```
 
 That's it. Run `claude` (or `codex`, `pi`) inside the workspace and the
 dashboard picks it up automatically.
 
+## Using Rex
+
+**Already running agents in tmux?** Open Rex, let your agents finish
+their turns and keep tmux open. Run the following with v2 on the same
+machine as your agents.
+
+```bash
+aw install hooks
+aw migrate --dry-run
+aw migrate
+```
+
+The migration resumes each conversation by ID and changes the default
+after every agent confirms its ID in Rex. Keep the old agents idle.
+Run `aw install all` after migration and reload Rex and Hammerspoon.
+See [migration, retries and rollback](docs/migrate.md).
+
+**Starting fresh?** Open Rex and run the following commands.
+`aw backend rex` only changes the preference and skips migration.
+
+```bash
+aw backend rex
+aw install all
+rex config reload
+aw start my-task
+```
+
+Each workspace gets one Rex session named `aw-<workspace>`. Repeating
+`aw start` reuses it. To let the CLI switch between sessions in Rex.app,
+enable **Settings → General → Remote Control**. With this off, use the
+session picker in Rex. With multiple apps connected, set `REX_CLIENT` to
+the client ID from `rex client ls`.
+
+For recent work on macOS, press **⌘⌥A** to open the [Hammerspoon
+menu](docs/hammerspoon.md). `aw install all` sets it up when Hammerspoon
+and Rex are installed. Reload Hammerspoon after setup. Reinstalling
+preserves your custom hotkey.
+
+For older sessions, dormant workspaces and workspace creation, use
+**Ctrl+B** then **a** to open `aw dash`. Other prefix keys are **/** for
+search, **o** for the sidebar, **Shift+N** for the next ready pane, and
+**Ctrl+P** to park the current pane. The Space shortcut is free.
+`aw install rex-bindings --uninstall` removes the shortcut block. Reload
+Rex's configuration after changing bindings.
+
+`aw backend` shows the saved preference and active backend. Use
+`aw backend tmux` to switch back. The initial `auto` mode detects
+`REX_BLOCK` inside Rex, with tmux taking priority in a nested tmux pane.
+`AW_BACKEND=rex` or `AW_BACKEND=tmux` overrides the preference for a
+process. `aw start my-task --no-tmux` bypasses either backend.
+
+The preference lives in `$AW_INSTALL_DIR/backend`. For Rex, `aw` stores
+pane state, pins and the recovery manifest under `~/.cache/aw/rex/`
+(or `$AW_STATE_DIR/rex/`). Switching backends leaves existing sessions intact.
+
+Rex can restore a tab after a restart with just a shell. If Codex is
+missing, run `aw resurrect --dry-run` to review the saved conversations,
+then `aw resurrect` to resume them in new background tabs. See
+[recovery details](docs/resurrect.md#rex-recovery).
+
+The optional `aw` panels add repository changes and a minute of pane
+history. If Rex handles your notifications, set `AW_DASH_NOTIFY=0`
+in the agent's environment to silence duplicate alerts from `aw`.
+
+For mobile access, connect [Rex for iPhone or iPad](https://www.superlogical.com/rex/download)
+to your Rex server. This works with Rex sessions only. The browser
+remote has been retired for both backends. If you previously installed
+it, see [removing the old login item](#removing-the-old-login-item).
+
+### Live Rex layout
+
+Run `aw layout on` once. It adds panels to existing Rex workspaces and
+remembers your choice for `aw open`, `aw start`, and `aw resurrect`.
+New tabs get panels on the next refresh. Only sessions named
+`aw-<workspace>` with matching local workspace metadata qualify.
+
+- **Left** shows the workspace's repos and their registered Git worktrees.
+  Press **Ctrl+B**, then **o** to focus it. Scroll with the wheel, **↑/↓**
+  or **Page Up/Down**. **Tab** toggles between repos and live workspaces.
+  **Esc** returns to your terminal.
+- **Bottom** shows each work terminal in this workspace, including
+  split panes. The tab column groups related terminals. State and age
+  come from Rex program status and aw hooks. On wide terminals, each
+  mark in the one-minute history represents three seconds. Blank space
+  means the panel has no observation for that interval.
+- In the workspace list or bottom panel, click a row, press **1–9**,
+  or use **↑/↓** and **Enter**. Switching workspaces from the sidebar
+  needs Rex Remote Control.
+
+The repo view is read-only. It checks direct child repos and their
+registered worktrees, including ones outside the workspace, about
+every four seconds in the active tab. Slow scans back off to at most
+30 seconds between checks. Each checkout shows its branch
+or detached commit, tracked changes, untracked files and conflicts.
+The ↑/↓ counts use local upstream information. The panel never fetches.
+Shared files at the workspace root are outside this view.
+
+**Recent files** lists up to twelve paths across checkouts. Ages for
+uncommitted files use modification times. Deleted files count as changes
+but have no modification time to display. For clean checkouts, ✓ marks
+up to four paths from the latest commit if it was made in the last day.
+Those ages use the commit time. File rows are informational.
+
+`aw layout` shows the preference. `aw layout off` removes just the
+panels on the next refresh. To change the initial proportions, turn it
+off, wait for the panels to close, edit `sidebar_percent` and
+`bottom_percent` in `$AW_INSTALL_DIR/rex-layout.yaml` (default
+`~/.agent-workspaces/rex-layout.yaml`), then turn it back on. New
+panels use 20% width and 16% height by default, clamped to 10–45%.
+Drag the split borders to adjust a particular tab.
+
 ## The dashboard
 
-`aw dash` is a tmux popup TUI showing every active agent, grouped by
-workspace.
+`aw dash` shows every active agent grouped by workspace.
 
 ```
 ↵ jump to pane           p  park (mute)
 / filter                 n  next-ready (oldest waiting)
-H toggle dormant         q  quit
+H toggle dormant         c  create workspace
+Space fold or unfold     q  quit
 ```
 
 Other entry points:
@@ -105,13 +216,29 @@ jumping leaves it open. It groups by status rather than workspace, so the
 agents waiting on you stay at the top. Full keymap, hook contract, and
 state schema in [`docs/dash.md`](docs/dash.md).
 
-## The phone remote
+## Removing the old login item
 
-`aw serve` puts the same live view on your phone (same Wi-Fi): see who's
-working / waiting, read any agent's terminal in color, type back, approve
-permission prompts, even paste a screenshot. It prints a QR code to pair —
-or press `Q` inside `aw dash` anytime. Details in
-[`docs/serve.md`](docs/serve.md).
+Earlier releases installed a background web server with `aw install all`.
+Before upgrading, run `aw install service --uninstall` with the old binary.
+If you already upgraded, remove the old login item once using the commands
+for your platform. Stop any manually started `aw serve` process separately.
+
+**macOS**
+
+```bash
+launchctl bootout "gui/$(id -u)/com.agent-workspaces.serve"
+rm -f "$HOME/Library/LaunchAgents/com.agent-workspaces.serve.plist"
+```
+
+If launchctl says the service is missing, the file can still be removed.
+
+**Linux**
+
+```bash
+systemctl --user disable --now aw-serve.service
+rm -f "$HOME/.config/systemd/user/aw-serve.service"
+systemctl --user daemon-reload
+```
 
 ## Configure
 

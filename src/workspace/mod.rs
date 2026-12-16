@@ -9,6 +9,7 @@ pub mod init;
 pub mod list;
 pub mod listing;
 pub mod meta;
+pub mod migrate;
 pub mod reset;
 pub mod resurrect;
 pub mod start;

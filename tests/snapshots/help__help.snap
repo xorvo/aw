@@ -7,10 +7,13 @@ Manage isolated workspaces for AI agents
 Usage: aw <COMMAND>
 
 Commands:
+  backend      Show or set the default session backend (AW_BACKEND overrides this)
+  layout       Show, enable or disable automatic workspace panels in Rex
+  focus        Focus a live pane by its full id
   init         Initialize base workspace (default: 'default')
   create       Create a new workspace from a base
   list         List all workspaces
-  start        Enter workspace (tmux session if available)
+  start        Enter workspace using the configured session backend
   delete       Delete a workspace
   config       Show configuration file location
   edit-config  Open config file in default editor
@@ -18,11 +21,11 @@ Commands:
   sync         Sync all repos in current workspace with remote
   reset        Reset all repos in current workspace to the remote default branch
   open-home    Open tool home directory in editor
-  resurrect    Recreate aw tmux sessions lost to a tmux-server death (kill-server, power loss) and resume their agents
+  migrate      Copy live aw tmux sessions to Rex and switch after verifying each agent
+  resurrect    Recover sessions and resume agents after a server restart
   snapshot     Save the live aw session layout to the resurrect manifest (run before a planned shutdown; restore later with `aw resurrect`)
-  switch       Jump between agents that were active in the last 24 hours
-  dash         Tmux-based dashboard for live agent state
-  serve        Serve the phone remote-control web app over the LAN
+  switch       List recent agents for Hammerspoon and other launchers
+  dash         Rex or tmux dashboard for live agent state
   hook         Write an agent state transition (called by Claude/Codex/pi hooks)
   shell-init   Print shell hook for eval (e.g. `eval "$(aw shell-init zsh)"`)
   completions  Print shell completions

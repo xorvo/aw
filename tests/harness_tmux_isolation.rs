@@ -57,7 +57,7 @@ fn no_test_spawns_tmux_except_through_the_helpers() {
     );
 }
 
-/// `aw` itself talks to the server `$TMUX` names (`aw serve` even sends keys),
+/// `aw` itself talks to the server `$TMUX` names,
 /// so a test file that spawns it must either clear the environment or cut it
 /// off from the host's tmux.
 #[test]

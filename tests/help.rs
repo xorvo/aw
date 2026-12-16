@@ -28,11 +28,22 @@ fn help_dash_h() {
 fn help_mentions_all_public_subcommands() {
     let (_, help) = run_help("--help");
     for cmd in [
-        "init", "create", "list", "start", "delete", "config", "edit-config",
-        "edit-base", "sync", "reset", "open-home", "resurrect", "snapshot",
-        "switch", "dash", "serve", "hook", "shell-init", "completions", "install",
+        "backend", "layout", "focus", "init", "create", "list", "start", "delete", "config", "edit-config",
+        "edit-base", "sync", "reset", "open-home", "migrate", "resurrect", "snapshot",
+        "switch", "dash", "hook", "shell-init", "completions", "install",
         "self",
     ] {
         assert!(help.contains(cmd), "help missing '{}':\n{}", cmd, help);
     }
+}
+
+#[test]
+fn switch_is_json_only_and_points_interactive_users_to_dash() {
+    let env = TestEnv::new();
+    let plain = capture(&env, &env.run(&["switch"]));
+    assert_eq!(plain.exit, 2);
+    assert!(plain.stderr.contains("--json"), "{}", plain.stderr);
+    let help = capture(&env, &env.run(&["switch", "--help"]));
+    assert_eq!(help.exit, 0);
+    assert!(help.stdout.contains("aw dash"));
 }

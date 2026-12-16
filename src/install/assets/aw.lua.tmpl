@@ -44,10 +44,11 @@ local function q(s)
   return "'" .. tostring(s):gsub("'", "'\\''") .. "'"
 end
 
--- The aw-managed agent panes active in the last 24 hours, newest first —
--- exactly what `aw switch` shows in the terminal.
+-- The global chooser runs outside the pane that installed it.
+local awCommand = "AW_BACKEND_HINT=@BACKEND@ " .. q(AW)
+
 local function panes()
-  local out = sh(AW .. " switch --json")
+  local out = sh(awCommand .. " switch --json")
   if not out then
     return {}
   end
@@ -117,6 +118,12 @@ end
 
 -- Focus the agent in `row`, reusing a Ghostty window when one is attached.
 function M.jump(row)
+  if row.pane_id:match("^block:") then
+    hs.application.launchOrFocus("Rex")
+    local out, err = sh(awCommand .. " focus " .. q(row.pane_id) .. " 2>&1")
+    if not out then hs.alert.show(err) end
+    return
+  end
   local client, window = reusable(row.session)
   if client then
     window:focus()

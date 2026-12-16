@@ -1,9 +1,7 @@
-# Resurrect — surviving tmux-server death
+# Recovering agent sessions
 
-`aw`'s workspaces live on disk, but the tmux sessions that host them live in
-the tmux server's memory. When that server dies — an agent runs
-`tmux kill-server`, a power cut, a reboot — every `aw-*` session and running
-agent goes with it. `aw resurrect` brings them back.
+Workspaces live on disk. When a Rex or tmux server restarts,
+`aw resurrect` uses the saved manifest to recover missing sessions.
 
 ```bash
 aw resurrect --dry-run   # show what would be restored
@@ -11,7 +9,24 @@ aw resurrect             # recreate sessions + resume agents (5/min)
 aw snapshot              # save the live layout now (before a planned shutdown)
 ```
 
-## What it restores
+Moving live tmux sessions to Rex? Use [`aw migrate`](migrate.md).
+Migration requires an exact conversation ID for every agent.
+
+## Rex recovery
+
+Rex can restore a session and its tabs while leaving Codex at a shell.
+After a server restart, `aw` checks for a unique session with a shell
+in the recorded directory and an exact Codex conversation ID. It opens
+a background tab for recovery and leaves existing panes alone. Opening
+the workspace or taking a snapshot first preserves these IDs.
+
+Recovery skips live sessions with a running Codex or unreadable foreground
+process. It also skips conversations with no ID and custom Codex commands
+without `{session_id}`. If you have multiple sessions with the same name,
+rename the extra sessions before retrying. Use `aw resurrect --dry-run`
+to preview the commands.
+
+## Missing sessions
 
 For each lost session it recreates `aw-<workspace>` rooted in the workspace
 directory, then types the agent's **resume command** into the fresh pane.
@@ -28,6 +43,7 @@ directory's most recent conversation:
 | codex    | `codex resume <id>`         | `codex resume --last`  |
 | opencode | `opencode --session <id>`   | `opencode --continue`  |
 | kimi     | `kimi --session <id>`       | `kimi --continue`      |
+| pi       | `pi --session <file>`       | plain shell           |
 
 Interactive-picker forms (bare `claude --resume`) are deliberately not the
 default: resurrect runs with nobody at the keyboard. Override or disable
@@ -73,7 +89,7 @@ already brought back; sessions it never reached are restored by the next
 ## `aw snapshot` — planned shutdowns
 
 The hook-driven manifest only knows about panes where agent hooks fired.
-`aw snapshot` captures the **live tmux truth** on demand: every window in
+`aw snapshot` reads the live layout on demand from every window in
 every `aw-*` session, including agents that never fired a hook (recognized
 by their foreground command, or by what the manifest already recorded for
 that pane under the same server — a resurrected agent nobody has typed into
@@ -126,7 +142,7 @@ Status resets to `idle`, and last event / last prompt come back empty — the
 manifest never recorded those. The agent's first hook after the restore
 fills them in.
 
-Restored panes are also stamped with `@aw_agent` and `@aw_session_id` (see
+Restored tmux panes are also stamped with `@aw_agent` and `@aw_session_id` (see
 [dash.md](dash.md)) before the agent starts. The agent's own startup hook then
 confirms them and adds `@aw_agent_pid`. Claude fires `SessionStart` on
 `--resume` without waiting for input.

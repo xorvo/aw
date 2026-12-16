@@ -60,6 +60,7 @@ const DEFAULT_RESUME_WITH_ID: &[(&str, &str)] = &[
     ("codex", "codex resume {session_id}"),
     ("opencode", "opencode --session {session_id}"),
     ("kimi", "kimi --session {session_id}"),
+    ("pi", "pi --session {session_id}"),
 ];
 const DEFAULT_RESUME_COMMANDS: &[(&str, &str)] = &[
     ("claude", "claude --continue"),
@@ -86,6 +87,20 @@ impl Config {
     /// Parse YAML into Config. Reserved keys (agent_config, workspace_defaults)
     /// are silently dropped — they're not bases.
     pub fn parse(yaml: &str) -> Result<Self> {
+        Self::parse_config(yaml, false)
+    }
+
+    /// Never ignore a malformed override when launching a migration.
+    pub fn for_migration(path: &Path) -> Result<Self> {
+        if !path.try_exists()? {
+            return Self::parse("");
+        }
+        let yaml = std::fs::read_to_string(path)
+            .with_context(|| format!("read config: {}", path.display()))?;
+        Self::parse_config(&yaml, true)
+    }
+
+    fn parse_config(yaml: &str, strict: bool) -> Result<Self> {
         // We accept a Mapping at the top level; each value is either a Base
         // (repos/local_files) or arbitrary config. To stay tolerant of the
         // reserved keys' shapes, we pre-filter them out and then deserialize
@@ -108,7 +123,12 @@ impl Config {
             if key == "agent_config" {
                 // Tolerant like the bases: a malformed section is ignored
                 // rather than failing the whole config.
-                agent_config = serde_yaml::from_value(v).unwrap_or_default();
+                let parsed = serde_yaml::from_value(v);
+                agent_config = if strict {
+                    parsed.context("invalid agent_config")?
+                } else {
+                    parsed.unwrap_or_default()
+                };
                 continue;
             }
             if RESERVED_KEYS.contains(&key.as_str()) {
@@ -138,6 +158,19 @@ impl Config {
         }
     }
 
+    /// Migration must never use a "latest in this directory" fallback.
+    pub fn exact_resume(&self, agent: &str, id: &str) -> Option<String> {
+        if id.is_empty() || id.starts_with('-') || id.trim() != id || id.chars().any(char::is_control) {
+            return None;
+        }
+        let template = self.agent_config.resume_commands.get(agent)
+            .map(String::as_str)
+            .or_else(|| DEFAULT_RESUME_WITH_ID.iter().find(|(a, _)| *a == agent).map(|(_, t)| *t))?;
+        template.contains("{session_id}").then(|| {
+            template.trim().replace("{session_id}", &crate::workspace::start::sh_quote(id))
+        })
+    }
+
     /// Resume command for an agent, preferring the exact conversation when
     /// its id is known. Resolution order:
     ///
@@ -152,27 +185,12 @@ impl Config {
         let sid = session_id.map(str::trim).filter(|s| !s.is_empty());
         if let Some(cmd) = self.agent_config.resume_commands.get(agent) {
             let cmd = cmd.trim();
-            if cmd.is_empty() {
-                return None;
-            }
-            match (cmd.contains("{session_id}"), sid) {
-                (true, Some(id)) => {
-                    return Some(cmd.replace(
-                        "{session_id}",
-                        &crate::workspace::start::sh_quote(id),
-                    ));
-                }
-                (true, None) => {} // placeholder unusable — fall through to defaults
-                (false, _) => return Some(cmd.to_string()),
+            if !cmd.contains("{session_id}") {
+                return (!cmd.is_empty()).then(|| cmd.to_string());
             }
         }
         if let Some(id) = sid {
-            if let Some((_, t)) = DEFAULT_RESUME_WITH_ID.iter().find(|(a, _)| *a == agent) {
-                return Some(t.replace(
-                    "{session_id}",
-                    &crate::workspace::start::sh_quote(id),
-                ));
-            }
+            return self.exact_resume(agent, id);
         }
         DEFAULT_RESUME_COMMANDS
             .iter()
@@ -267,8 +285,8 @@ dev:
         );
         // Blank id degrades to the --continue default.
         assert_eq!(c.resume_command("claude", Some("  ")).as_deref(), Some("claude --continue"));
-        // Unknown agent stays None even with an id.
-        assert_eq!(c.resume_command("pi", Some("x")), None);
+        assert_eq!(c.resume_command("pi", Some("x")).as_deref(), Some("pi --session 'x'"));
+        assert_eq!(c.resume_command("unknown", Some("x")), None);
     }
 
     #[test]

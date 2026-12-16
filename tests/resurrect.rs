@@ -38,7 +38,8 @@ fn resurrect_rebuilds_a_window_of_helpers_under_its_lead() {
     std::fs::create_dir_all(&ws).unwrap();
     let cwd = ws.display().to_string();
 
-    // `pi` has no default resume command, so nothing is typed into the panes.
+    // Keep the grouping test independent of installed agents.
+    std::fs::write(&env.config_path, "agent_config:\n  resume_commands:\n    pi: ''\n").unwrap();
     // Window @3 held a lead (%10) and two helpers; %4 was alone in @1. The
     // busiest pane is a helper, which must not become the window's lead.
     let pane = |sid: &str, act: u64, window: &str| {

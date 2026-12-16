@@ -31,16 +31,20 @@ pub fn aw_bin() -> PathBuf {
 /// That actually happened.
 pub fn tmux() -> Command {
     let mut cmd = Command::new("tmux");
-    cmd.env_remove("TMUX").env_remove("TMUX_PANE");
+    cmd.env_remove("TMUX").env_remove("TMUX_PANE")
+        .env_remove("REX_BLOCK").env_remove("AW_BACKEND");
     cmd
 }
 
 /// For an `aw` process that keeps the runner's environment instead of
 /// `env_clear()`: cut it off from the host's tmux server. `aw` lists and
-/// drives panes on whatever server `$TMUX` names (`aw serve` sends keys to
-/// them), so without this a test can type into a developer's live agents.
+/// drives panes on whatever server `$TMUX` names.
 pub fn isolate_from_host_tmux(cmd: &mut Command, tmpdir: &Path) {
-    cmd.env_remove("TMUX")
+    // AW_INSTALL_DIR may point at a real saved Rex preference. Force the
+    // sandboxed tmux socket even when the test runner is inside Rex.
+    cmd.env_remove("REX_BLOCK")
+        .env("AW_BACKEND", "tmux")
+        .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env("TMUX_TMPDIR", tmpdir);
 }

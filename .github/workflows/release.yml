@@ -18,7 +18,13 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: test
     name: build (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     strategy:

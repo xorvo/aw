@@ -5,7 +5,7 @@ Guidance for Claude Code (claude.ai/code) working in this repository.
 ## Project Overview
 
 Agent Workspace (`aw`) is a **Rust CLI** that manages isolated repo checkouts
-for AI coding agents (Claude Code, Codex, pi), plus a tmux-based dashboard that
+for AI coding agents (Claude Code, Codex, pi), plus a Rex or tmux dashboard that
 shows every agent's live state. Multiple agents work in parallel without
 colliding, and `aw dash` surfaces who's working / waiting / idle.
 
@@ -15,13 +15,12 @@ The CLI is a Rust binary (`src/`). Key modules:
 
 - **src/main.rs / cli.rs** — clap dispatch + subcommand surface
 - **src/workspace/** — `init` / `create` / `list` / `start` / `delete` / `sync` / `reset` / `edit-*`
-- **src/dash/** — the popup TUI, sidebar, hook state (`~/.cache/aw/panes/*.json`), tmux merge
-- **src/dash/tui/switch.rs** — `aw switch`, the pane-centric quick switcher
+- **src/dash/** — the popup TUI, sidebar, hook state (`~/.cache/aw/panes/*.json`), live pane merge
+- **src/dash/switch.rs** — `aw switch --json`, recent agents for Hammerspoon
 - **src/shell/** — `shell-init`, completions, workspace detection
-- **src/install/** — `aw install …` (shell rc, agent hooks, tmux bindings)
+- **src/install/** — `aw install …` (shell rc, agent hooks, Rex or tmux bindings)
 - **src/install/hammerspoon.rs** — optional macOS menu selector (docs/hammerspoon.md)
-- **src/install/service.rs** — `aw install service` (launchd on macOS,
-  systemd user unit on Linux)
+- **src/mux.rs**, **src/rex.rs**, **src/rex/** — backend selection, Rex CLI and workspace panels
 - **src/hook.rs** — `aw hook` (agent state writer, called from agent hooks)
 - **src/config.rs** — `config.yaml` parser (serde_yaml; no `yq` at runtime)
 - **src/paths.rs**, **src/git.rs**, **src/self_update.rs**
@@ -52,8 +51,9 @@ aw create my-task  # isolated workspace from a base
 aw start my-task   # enter it (env + tmux)
 aw list            # list workspaces
 aw dash            # live agent state across all workspaces
-aw switch          # quick-jump between agents active in the last 24h
-aw serve           # phone remote control over the LAN (docs/serve.md)
+aw switch --json   # list recent agents for the global menu
+aw backend         # inspect the configured and active backend
+aw migrate --dry-run  # check a tmux-to-Rex migration (docs/migrate.md)
 aw resurrect       # rebuild sessions after a tmux-server death (docs/resurrect.md)
 aw snapshot        # save the live session layout before a planned shutdown
 aw delete my-task
@@ -118,20 +118,3 @@ Homebrew tap (macOS only). The release matrix and
 | `~/.cache/aw/sessions.json` | durable session manifest for `aw resurrect` (docs/resurrect.md) |
 | `AGENT_WORKSPACE` / `AGENT_WORKSPACE_NAME` | current workspace dir / name |
 | `AW_CONFIG_FILE` | config file path |
-
-## Phone remote control
-
-- **src/serve/** — `aw serve`, a LAN daemon + mobile PWA for driving `aw`
-  sessions from a phone. The client is TypeScript (`src/serve/assets/app.ts`);
-  its compiled `app.js` is committed and embedded via `include_str!`, so
-  `cargo build` needs no Node toolchain — rebuild it with
-  `scripts/build-frontend.sh` after editing `app.ts`. Usage in
-  [docs/serve.md](docs/serve.md); design + roadmap in
-  [docs/remote-sessions.md](docs/remote-sessions.md).
-- **src/install/service.rs** — `aw install service`, which runs `aw serve` at
-  login (folded into `aw install all`): a launchd LaunchAgent on macOS, a
-  systemd **user** unit on Linux. `aw self update` calls
-  `service::refresh_after_upgrade()` to bounce the daemon onto the new binary.
-  Both unit renderers are pure + unit-tested, and
-  `AW_SERVICE_SKIP_ACTIVATION=1` writes the unit file without touching
-  launchd/systemd.

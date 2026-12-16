@@ -49,7 +49,8 @@ fn install_tmux_bindings_writes_block() {
     assert_eq!(cap.exit, 0, "{}", cap.stderr);
     // With neither config present, we default to the XDG path (modern).
     let body = std::fs::read_to_string(env.home.join(".config/tmux/tmux.conf")).unwrap();
-    for key in ["a", "Space", "/"] {
+    assert!(!body.contains("bind-key Space ") && !body.contains("aw switch"));
+    for key in ["a", "/"] {
         let prefix = format!("bind-key {key} display-popup ");
         let binding = body
             .lines()
@@ -68,14 +69,14 @@ fn install_tmux_bindings_replaces_block_in_place() {
     let path = env.home.join(".tmux.conf");
     std::fs::write(
         &path,
-        "set -g mouse on\n# >>> aw tmux bindings >>>\nold-content\n# <<< aw tmux bindings <<<\nset -g foo bar\n",
+        "set -g mouse on\n# >>> aw tmux bindings >>>\nbind-key Space display-popup aw switch\n# <<< aw tmux bindings <<<\nset -g foo bar\n",
     )
     .unwrap();
     let _ = env.run(&["install", "tmux-bindings"]);
     let body = std::fs::read_to_string(&path).unwrap();
     assert!(body.contains("set -g mouse on"));
     assert!(body.contains("set -g foo bar"));
-    assert!(!body.contains("old-content"));
+    assert!(!body.contains("bind-key Space "));
     assert!(body.contains("aw dash next-ready"));
     assert_eq!(body.matches("# >>> aw tmux bindings >>>").count(), 1);
 }
@@ -377,4 +378,15 @@ fn install_hammerspoon_uninstall_leaves_user_config() {
     let init = std::fs::read_to_string(hs.join("init.lua")).unwrap();
     assert!(!init.contains("require(\"aw\")"), "{}", init);
     assert!(init.contains("hs.alert.show(\"mine\")"), "removed the user's own config");
+}
+
+#[test]
+fn install_all_leaves_no_login_service() {
+    let env = TestEnv::new();
+    assert!(env.run(&["install", "all"]).status.success());
+    assert!(!env.home.join("Library/LaunchAgents/com.agent-workspaces.serve.plist").exists());
+    assert!(!env.home.join(".config/systemd/user/aw-serve.service").exists());
+    for args in [&["serve", "--help"], &["install", "service"]] {
+        assert_eq!(env.run(args).status.code(), Some(2));
+    }
 }

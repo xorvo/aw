@@ -7,11 +7,7 @@ use std::process::{Command, Stdio};
 /// tmux strips control characters — including the TAB separators we put
 /// in `-F` formats — from its output when the locale isn't UTF-8. Under
 /// launchd or cron there is no `LANG` at all, so tmux output arrives
-/// tab-less and every pane row fails to parse: `aw serve` (and `aw dash`
-/// from any locale-less context) showed "no active agent sessions" even
-/// with sessions live. Force a UTF-8 locale for our tmux children unless
-/// the environment already supplies one. Every tmux invocation in `aw`
-/// goes through here.
+/// without separators and the dashboard cannot parse the pane rows.
 pub(crate) fn tmux_command() -> Command {
     let mut cmd = Command::new(tmux_bin());
     if !env_locale_is_utf8() {
@@ -115,9 +111,7 @@ const TMUX_CANDIDATES: &[&str] = &[
 /// a Hammerspoon hotkey, Raycast, a launchd agent, a systemd user unit —
 /// inherits a minimal PATH with no Homebrew on it, so tmux looks *absent*
 /// rather than broken, and the dashboard quietly drops to its file-only
-/// fallback: no live pane names, no refreshed status. `install::service`
-/// already had to bake a PATH into its unit file for exactly this reason;
-/// resolving here fixes every caller at once.
+/// fallback: no live pane names, no refreshed status.
 fn tmux_bin() -> &'static str {
     static BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     BIN.get_or_init(|| {
@@ -276,6 +270,8 @@ pub struct PaneInfo {
     /// UI is definitively not an agent, so the snapshot drops these; a
     /// sidebar that listed itself as an idle agent inflated every count.
     pub aw_sidebar: bool,
+    /// Native program status, when the terminal reports one.
+    pub activity: Option<(super::state::Status, u64)>,
     /// tmux window id (`@27`). Panes sharing one are one group: an agent that
     /// spawns helpers splits them into its own window, so the window *is* the
     /// hierarchy, with no need to ask any agent about its children.
@@ -291,7 +287,7 @@ pub struct PaneInfo {
 pub enum PaneListing {
     /// We got a successful response. The Vec is the truth: it contains
     /// every pane on the local tmux server (possibly zero).
-    Tmux(Vec<PaneInfo>),
+    Live(Vec<PaneInfo>),
     /// tmux command failed or wasn't on PATH. Caller should fall back to
     /// file-only state and accept the staleness risk.
     Unavailable,
@@ -315,7 +311,7 @@ pub fn list_panes_with_metadata() -> PaneListing {
         .stderr(Stdio::null())
         .output();
     match out {
-        Ok(o) if o.status.success() => PaneListing::Tmux(
+        Ok(o) if o.status.success() => PaneListing::Live(
             String::from_utf8_lossy(&o.stdout)
                 .lines()
                 .filter_map(parse_pane_line)
@@ -345,6 +341,7 @@ fn parse_pane_line(line: &str) -> Option<PaneInfo> {
         path: parts[5].into(),
         aw_agent: parts.get(6).copied().unwrap_or_default().into(),
         aw_session_id: parts.get(7).copied().unwrap_or_default().into(),
+        activity: None,
         aw_sidebar: parts.get(8).copied().unwrap_or_default() == "1",
         window_id: parts.get(9).copied().unwrap_or_default().into(),
     })

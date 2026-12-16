@@ -14,6 +14,23 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
+    /// Show or set the default session backend (AW_BACKEND overrides this)
+    Backend {
+        #[arg(value_parser = ["auto", "tmux", "rex"])]
+        name: Option<String>,
+    },
+    /// Show, enable or disable automatic workspace panels in Rex
+    Layout {
+        #[arg(default_value = "status", value_parser = ["on", "off", "status"])]
+        action: String,
+    },
+    #[command(name = "_rex-panel", hide = true)]
+    RexPanel {
+        #[arg(value_parser = ["aw-workspaces", "aw-activity"])]
+        panel: String,
+    },
+    /// Focus a live pane by its full id
+    Focus { pane: String },
     /// Initialize base workspace (default: 'default')
     Init {
         #[arg(default_value = "default")]
@@ -28,10 +45,11 @@ pub enum Cmd {
     /// List all workspaces
     #[command(alias = "ls")]
     List,
-    /// Enter workspace (tmux session if available)
+    /// Enter workspace using the configured session backend
     #[command(alias = "enter", alias = "open")]
     Start {
         name: String,
+        /// Activate in the current shell, bypassing both tmux and Rex
         #[arg(long)]
         no_tmux: bool,
     },
@@ -58,10 +76,23 @@ pub enum Cmd {
     /// Open tool home directory in editor
     OpenHome,
 
-    /// Recreate aw tmux sessions lost to a tmux-server death (kill-server,
-    /// power loss) and resume their agents
+    /// Copy live aw tmux sessions to Rex and switch after verifying each agent
+    #[command(after_help = "Let all agents finish first. Leave tmux idle until verification completes. Run again to continue an interrupted migration. tmux sessions stay open.")]
+    Migrate {
+        /// Check the plan without creating sessions or writing state
+        #[arg(long)]
+        dry_run: bool,
+        /// Agent launches per minute (0 for unlimited, default as for resurrect)
+        #[arg(long)]
+        per_minute: Option<u32>,
+        /// Seconds to wait for the resumed agents to confirm their IDs
+        #[arg(long, default_value_t = 30)]
+        timeout: u64,
+    },
+
+    /// Recover sessions and resume agents after a server restart
     Resurrect {
-        /// Show what would be restored without touching tmux
+        /// Show what would be restored without changing sessions
         #[arg(long)]
         dry_run: bool,
         /// Most agents to launch per minute, to stay under the providers'
@@ -75,14 +106,15 @@ pub enum Cmd {
     /// before a planned shutdown; restore later with `aw resurrect`)
     Snapshot,
 
-    /// Jump between agents that were active in the last 24 hours
+    /// List recent agents for Hammerspoon and other launchers
+    #[command(after_help = "Use `aw dash` for the interactive dashboard.")]
     Switch {
-        /// Print the list as JSON instead of opening the picker
-        #[arg(long)]
+        /// Print the menu entries in JSON format
+        #[arg(long, required = true)]
         json: bool,
     },
 
-    /// Tmux-based dashboard for live agent state
+    /// Rex or tmux dashboard for live agent state
     Dash {
         /// Open the popup directly in filter (search) mode.
         /// Has no effect when a subcommand is given.
@@ -90,16 +122,6 @@ pub enum Cmd {
         filter: bool,
         #[command(subcommand)]
         command: Option<DashCmd>,
-    },
-
-    /// Serve the phone remote-control web app over the LAN
-    Serve {
-        /// Listen host (default: $AW_REMOTE_HOST or 0.0.0.0)
-        #[arg(long)]
-        host: Option<String>,
-        /// Listen port (default: $AW_REMOTE_PORT or 7340)
-        #[arg(long)]
-        port: Option<u16>,
     },
 
     /// Write an agent state transition (called by Claude/Codex/pi hooks)
@@ -136,6 +158,7 @@ pub enum Cmd {
     #[command(name = "_shell-start", hide = true)]
     ShellStart {
         name: String,
+        /// Activate in the current shell, bypassing both tmux and Rex
         #[arg(long)]
         no_tmux: bool,
     },
@@ -159,13 +182,13 @@ pub enum Cmd {
 
 #[derive(Subcommand, Debug)]
 pub enum DashCmd {
-    /// Spawn a sidebar pane in the current tmux session
+    /// Spawn a sidebar pane in the current session
     Sidebar {
         /// Which side of the session to pin it to
         #[arg(long, value_enum, default_value_t = SidebarSide::Left)]
         side: SidebarSide,
     },
-    /// Print one-line summary for tmux status-right
+    /// Print a one-line agent summary
     StatusLine,
     /// Switch-client to oldest waiting (or idle) pane
     NextReady,
@@ -208,6 +231,13 @@ pub enum InstallCmd {
         #[arg(long)]
         agent: Option<AgentKind>,
     },
+    /// Install Rex keyboard shortcuts
+    RexBindings {
+        #[arg(long)]
+        config: Option<std::path::PathBuf>,
+        #[arg(long)]
+        uninstall: bool,
+    },
     /// Append tmux key bindings to your tmux config file. We auto-detect
     /// `~/.config/tmux/tmux.conf` (preferred) and `~/.tmux.conf` (legacy);
     /// pass `--config <path>` to override.
@@ -215,28 +245,14 @@ pub enum InstallCmd {
         #[arg(long)]
         config: Option<std::path::PathBuf>,
     },
-    /// Run `aw serve` (phone remote) at login and keep it alive: a launchd
-    /// LaunchAgent on macOS, a systemd user unit on Linux. Re-run to update it.
-    Service {
-        /// Remove the service instead of installing it
-        #[arg(long)]
-        uninstall: bool,
-        /// Bind host for the daemon (default: 0.0.0.0)
-        #[arg(long)]
-        host: Option<String>,
-        /// Listen port for the daemon (default: 7340)
-        #[arg(long)]
-        port: Option<u16>,
-    },
-    /// Install the optional Hammerspoon + Ghostty menu selector (macOS).
-    /// `aw install all` only does this when both apps are present; asking
-    /// for it directly installs regardless.
+    /// Install the optional Hammerspoon menu selector for Rex or Ghostty (macOS).
+    /// Included in `aw install all` when both apps are present.
     Hammerspoon {
         /// Remove it instead of installing
         #[arg(long)]
         uninstall: bool,
     },
-    /// Run shell + hooks + tmux-bindings + serve-at-login interactively
+    /// Install shell integration, agent hooks and key bindings
     All,
 }
 

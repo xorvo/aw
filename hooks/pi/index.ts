@@ -6,16 +6,23 @@
 
 import { spawn } from "node:child_process";
 
-type AwEvent = "agent_start" | "agent_end" | "input";
+type AwEvent = "session_start" | "agent_start" | "agent_end" | "input";
 
-function fire(event: AwEvent, args: string[] = []): void {
+type Context = { sessionManager?: { getSessionFile?: () => string | undefined } };
+
+function fire(event: AwEvent, ctx?: Context, args: string[] = []): void {
   // Detached + unref so pi never waits on us. Failures are silent —
   // a missed event is far better than a broken pi session.
   const child = spawn(
     "aw",
     ["hook", "--agent", "pi", "--event", event, ...args],
-    { stdio: "ignore", detached: true, env: process.env },
+    { stdio: ["pipe", "ignore", "ignore"], detached: true, env: process.env },
   );
+  child.on("error", () => {});
+  child.stdin.on("error", () => {});
+  // Use the full file path accepted by pi --session, including for sessions
+  // outside the default directory. Ephemeral sessions have no resume target.
+  child.stdin.end(JSON.stringify({ session_id: ctx?.sessionManager?.getSessionFile?.() }));
   child.unref();
 }
 
@@ -26,9 +33,10 @@ type PiApi = {
 };
 
 export default function (pi: PiApi): void {
-  pi.on("agent_start", () => fire("agent_start"));
-  pi.on("agent_end", () => fire("agent_end"));
-  pi.on("input", (event?: { text?: string }) => {
-    fire("input", event?.text ? ["--prompt", event.text] : []);
+  pi.on("session_start", (_, ctx) => fire("session_start", ctx));
+  pi.on("agent_start", (_, ctx) => fire("agent_start", ctx));
+  pi.on("agent_end", (_, ctx) => fire("agent_end", ctx));
+  pi.on("input", (event?: { text?: string }, ctx?: Context) => {
+    fire("input", ctx, event?.text ? ["--prompt", event.text] : []);
   });
 }

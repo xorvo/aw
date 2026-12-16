@@ -103,10 +103,7 @@ pub fn shown_glyph(s: Shown) -> &'static str {
 
 /// The colour a derived state is drawn in, as an RGB triple.
 ///
-/// Returned as plain numbers rather than a ratatui type so the same choice
-/// serves the TUI, the sidebar and the web client. Amber for working, red for
-/// waiting because it needs you, magenta for stalled so it never reads as
-/// either, green for idle.
+/// Shared by the dashboard popup and sidebar.
 pub fn shown_rgb(s: Shown) -> (u8, u8, u8) {
     match s {
         Shown::Working => (210, 153, 34),
@@ -114,18 +111,6 @@ pub fn shown_rgb(s: Shown) -> (u8, u8, u8) {
         Shown::Stalled => (188, 116, 222),
         Shown::Idle => (63, 185, 80),
     }
-}
-
-/// The palette as `#rrggbb`, for surfaces that speak CSS rather than ratatui.
-pub fn shown_hex(s: Shown) -> String {
-    let (r, g, b) = shown_rgb(s);
-    format!("#{:02x}{:02x}{:02x}", r, g, b)
-}
-
-/// A translucent version of the same colour, for the halo behind a status dot.
-pub fn shown_halo(s: Shown) -> String {
-    let (r, g, b) = shown_rgb(s);
-    format!("rgba({},{},{},.24)", r, g, b)
 }
 
 /// Lowercase label, shared by every surface so they can't disagree.

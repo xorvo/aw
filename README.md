@@ -208,7 +208,7 @@ works when Cheers is absent or notifications are disabled.
 
 ### Return to a Rex conversation from Cheers
 
-With the Cheers 3 preview installed, use the explicit pane and agent conversation IDs supplied by the AW hook. Background agents may inherit another terminal’s environment.
+With Cheers 3 installed, use the explicit pane and agent conversation IDs supplied by the AW hook. Background agents may inherit another terminal’s environment.
 
 ```sh
 aw notify --pane "$pane_id" --session "$conversation_id" --attention "Ready for review"

@@ -1,4 +1,5 @@
 //! Two projections of the same Rex sessions, with stable selection by ID.
+mod outputs;
 mod repo_view;
 use super::Row;
 use crate::dash::{
@@ -196,6 +197,7 @@ impl History {
 pub(super) struct App {
     side: bool,
     repos: repo_view::RepoView,
+    outputs: outputs::Outputs,
     items: Vec<Item>,
     workspace: String,
     cursor: usize,
@@ -212,6 +214,7 @@ impl App {
         Self {
             side,
             repos: Default::default(),
+            outputs: Default::default(),
             items: vec![],
             workspace: String::new(),
             cursor: 0,
@@ -225,7 +228,7 @@ impl App {
         }
     }
 
-    pub fn update(&mut self, rows: &[Row], me: &Row) {
+    pub fn update(&mut self, rows: &[Row], me: &Row, enabled: bool) {
         self.offline = false;
         self.repos.active = me.extra.active;
         self.workspace = clean(me.session.strip_prefix("aw-").unwrap_or(&me.session));
@@ -241,6 +244,17 @@ impl App {
             .or_else(|| work.iter().find(|r| r.window == me.window))
         {
             self.home = r.id.clone();
+        }
+        if self.side {
+            if enabled != self.outputs.enabled {
+                self.outputs.enabled = enabled;
+                self.outputs.visible = enabled;
+                self.repos.hidden = false;
+            }
+            if enabled {
+                self.outputs
+                    .update(&self.workspace, &self.home, me.extra.focused);
+            }
         }
         self.items.clear();
         if self.side {
@@ -349,7 +363,7 @@ impl App {
 
     pub fn tick(&mut self, term: &mut Screen) -> Result<()> {
         self.tick = self.tick.wrapping_add(1);
-        if self.side {
+        if self.side && !self.outputs.visible {
             self.repos.refresh(&self.workspace);
         }
         term.draw(|f| self.draw(f))?;
@@ -368,6 +382,10 @@ impl App {
             Event::Mouse(m) => match m.kind {
                 MouseEventKind::ScrollDown => KeyCode::Down,
                 MouseEventKind::ScrollUp => KeyCode::Up,
+                MouseEventKind::Down(MouseButton::Left) if self.outputs.visible => {
+                    self.outputs.click(m.row, height, &self.workspace);
+                    return Ok(());
+                }
                 MouseEventKind::Down(MouseButton::Left)
                     if (!self.side || self.repos.hidden)
                         && m.row >= top
@@ -385,7 +403,23 @@ impl App {
             _ => return Ok(()),
         };
         if self.side && key == KeyCode::Tab {
-            self.repos.hidden = !self.repos.hidden;
+            if self.outputs.visible {
+                self.outputs.visible = false;
+                self.repos.hidden = false;
+            } else if self.repos.hidden {
+                self.outputs.visible = self.outputs.enabled;
+                self.repos.hidden = false;
+            } else {
+                self.repos.hidden = true;
+            }
+            return Ok(());
+        }
+        if self.outputs.visible {
+            if matches!(key, KeyCode::Esc | KeyCode::Char('q')) {
+                self.jump(true);
+            } else {
+                self.outputs.key(key, &self.workspace);
+            }
             return Ok(());
         }
         if self.side && !self.repos.hidden {
@@ -418,6 +452,10 @@ impl App {
         let area = f.area();
         let (w, h) = (area.width, area.height);
         if h == 0 || w < 8 || (self.side && h < 3) {
+            return;
+        }
+        if self.outputs.visible {
+            self.outputs.draw(f, &self.workspace, self.offline);
             return;
         }
         if self.side && !self.repos.hidden {
@@ -579,6 +617,8 @@ impl App {
             (" Reconnecting to Rex…", ALERT)
         } else if let Some((_, msg)) = notice {
             (msg.as_str(), ALERT)
+        } else if self.side && self.outputs.enabled {
+            (" ↑↓  ↵ open  Tab outputs", DIM)
         } else if self.side && w < 28 {
             (" ↑↓  ↵  Tab repos", DIM)
         } else if self.side {
@@ -729,13 +769,13 @@ mod tests {
         rows[0].title = "Check build | aw-dev".into();
         rows[2].extra.focused = true;
         let mut side = App::new(true);
-        side.update(&rows, &rows[4]);
+        side.update(&rows, &rows[4], false);
         side.repos.hidden = true;
         let s = render(&mut side, 33, 12);
         assert!(s.contains("WORKSPACES  2"));
         assert!(s.contains("aw-dev") && s.contains("2 tabs · 1 waiting") && s.contains("other"));
         let mut bottom = App::new(false);
-        bottom.update(&rows, &rows[5]);
+        bottom.update(&rows, &rows[5], false);
         assert_eq!(bottom.home, rows[2].id);
         assert_eq!(bottom.cursor, 2);
         let s = render(&mut bottom, 130, 10);

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Outputs in Rex · aw</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10181f;color:#e9f1f5;font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}main{width:min(1040px,92%);margin:36px auto 60px}header,footer,section,article{border-top:1px solid #384852;padding:18px 0}header,footer,.keys,.key{display:flex;align-items:center;justify-content:space-between;gap:14px}header{border:0}b,small,h2,kbd,code,pre{font-family:ui-monospace,monospace}small,h2,b{font-size:12px;font-weight:600;letter-spacing:.1em;color:#83e1ce}header span,footer{font-size:14px;color:#aac3ce}h1{font-size:clamp(40px,6vw,64px);line-height:1.04;letter-spacing:-.045em;margin:18px 0}h2{margin:0 0 16px}p{margin:6px 0 18px;color:#bacdd7}header b{font-size:18px}section:first-of-type{padding:32px 0}.lead{font-size:19px;max-width:630px}.keys{flex-wrap:wrap;justify-content:flex-start;gap:14px 26px;margin-top:30px}.key{gap:8px;font-size:14px}kbd{background:#22333d;padding:3px 7px;font-size:13px;border:1px solid #46606d;border-radius:5px}article{display:grid;grid-template-columns:1fr 1fr;gap:42px;padding:26px 0}section{border-top:0}dl{display:grid;grid-template-columns:100px 1fr;gap:17px 12px;margin:0}dt{font-weight:600}dd{margin:0;color:#bacdd7}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#182731;color:#d7edf1;border-left:2px solid #83e1ce;padding:14px 18px;font-size:13px;line-height:1.8}code{color:#ffcb83;font-size:.9em}footer{flex-wrap:wrap} @media(max-width:740px){article{grid-template-columns:1fr;gap:4px}main{margin-top:10px}.keys{gap:12px}dl{grid-template-columns:90px 1fr}}
+.legend{display:flex;flex-wrap:wrap;gap:10px 23px;align-items:center;margin:24px 0}
+.legend span{display:flex;align-items:center;gap:8px;font:600 12px ui-monospace,monospace;letter-spacing:.05em}
+.legend i{font:normal 20px/1 "FiraCode Nerd Font Mono","Symbols Nerd Font Mono","JetBrainsMono Nerd Font Mono",monospace}
+</style>
+<main>
+<header><b>aw / Rex</b><span>Outputs &nbsp; · &nbsp; Quick reference</span></header>
+<section>
+<small>01 &nbsp; / &nbsp; FIND A RESULT</small>
+<h1>What did the agent make?</h1>
+<p class="lead">The left panel starts with the current conversation. Switch to the workspace to see what other agents delivered, including sessions that have closed.</p>
+<div class="legend" role="group" aria-label="Examples of Nerd Font output icons">
+<span style="color:#7dd794"><i aria-hidden="true">&#xe725;</i>BRANCH</span>
+<span style="color:#c5a8f7"><i aria-hidden="true">&#xea64;</i>PR</span>
+<span style="color:#82beff"><i aria-hidden="true">&#xe75c;</i>JIRA</span>
+<span style="color:#e2ebf5"><i aria-hidden="true">&#xe848;</i>NOTION</span>
+<span style="color:#ff8478"><i aria-hidden="true">&#xf1c1;</i>PDF</span>
+<span style="color:#ffa671"><i aria-hidden="true">&#xe736;</i>HTML</span>
+<span style="color:#f79fc7"><i aria-hidden="true">&#xf1c5;</i>IMAGE</span>
+<span style="color:#66dad1"><i aria-hidden="true">&#xf001;</i>AUDIO</span>
+<span style="color:#c5a8f7"><i aria-hidden="true">&#xf03d;</i>VIDEO</span>
+</div>
+<p>Choose a Nerd Font Mono in Rex for icons. For labels alone, set <code>AW_DASH_ICONS=ascii</code> before starting the panels.</p>
+<div class="keys"><div class="key"><kbd>Ctrl B</kbd> then <kbd>o</kbd> Focus</div><div class="key"><kbd>w</kbd> Session / workspace</div><div class="key"><kbd>↑ ↓</kbd> Select</div><div class="key"><kbd>Enter</kbd> Open</div><div class="key"><kbd>Tab</kbd> Next view</div><div class="key"><kbd>Esc</kbd> Return</div></div>
+</section>
+<article>
+<section>
+<h2>02 &nbsp; / &nbsp; OPEN AN OUTPUT</h2>
+<dl>
+<dt>Branch</dt><dd>See the branch, local checkout and latest commits in your browser. Your working tree stays in place.</dd>
+<dt>Web link</dt><dd>Go straight to a PR, Jira ticket, Notion page, design or running demo.</dd>
+<dt>Files</dt><dd>Open a PDF, webpage, spreadsheet, presentation, image, video or audio file in its associated app.</dd>
+<dt>Repos</dt><dd>Open the project directory. Finder selects scripts, archives and unfamiliar files for inspection.</dd>
+<dt>Cheers</dt><dd>Click a banner to revisit the result. Each conversation updates its own banner in the workspace group.</dd>
+</dl>
+</section>
+<section>
+<h2>03 &nbsp; / &nbsp; PUBLISH A RESULT</h2>
+<p>Agent hooks request finished deliverables. To add one yourself, run a command in a workspace terminal.</p>
+<pre>aw output add report.pdf --title 'Q4 report'
+
+aw output add ./demo.html --title 'Demo'
+
+aw output add --kind branch --repo ./api feature/search</pre>
+<p>Use <code>--quiet</code> to skip the banner. Use stable links without tokens or passwords.</p>
+<pre>aw output list --all
+aw output open ID
+aw output remove ID</pre>
+<p>Removing an entry leaves the original file, link or branch intact.</p>
+</section>
+</article>
+<footer><span>Restore the repo sidebar &nbsp; <code>aw layout repos</code></span><span>Return to outputs &nbsp; <code>aw layout outputs</code></span></footer>
+</main>
+</html>

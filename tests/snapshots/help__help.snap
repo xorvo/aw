@@ -8,6 +8,7 @@ Usage: aw <COMMAND>
 
 Commands:
   backend      Show or set the default session backend (AW_BACKEND overrides this)
+  output       Publish and open deliverables in the current workspace
   layout       Show, enable or disable automatic workspace panels in Rex
   focus        Focus a live pane by its full id
   init         Initialize base workspace (default: 'default')

@@ -6,6 +6,7 @@ mod hook;
 mod install;
 mod manifest;
 mod paths;
+mod output;
 mod mux;
 mod rex;
 mod self_update;
@@ -28,6 +29,7 @@ fn main() -> Result<()> {
     }
     match cli.command {
         Cmd::Backend { .. } => unreachable!(),
+        Cmd::Output(args) => output::run(args),
         Cmd::Layout { action } => rex::layout::configure(&action),
         Cmd::RexPanel { panel } => rex::layout::panel(&panel),
         Cmd::Focus { pane } => mux::switch_to_pane(&pane),

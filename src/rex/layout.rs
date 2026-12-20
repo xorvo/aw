@@ -14,6 +14,8 @@ use std::{
 };
 
 mod repos;
+mod resume;
+pub(crate) use resume::restored_panel;
 mod ui;
 pub(super) const SIDE: &str = "aw-workspaces";
 pub(super) const BOTTOM: &str = "aw-activity";
@@ -23,6 +25,7 @@ const REFRESH: Duration = Duration::from_millis(1200);
 #[serde(default)]
 struct Settings {
     enabled: bool,
+    outputs: bool,
     sidebar_percent: u8,
     bottom_percent: u8,
 }
@@ -31,6 +34,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: false,
+            outputs: false,
             sidebar_percent: 20,
             bottom_percent: 16,
         }
@@ -53,10 +57,17 @@ pub fn enabled() -> bool {
     crate::mux::use_rex() && settings().is_ok_and(|s| s.enabled)
 }
 
+pub(crate) fn outputs_enabled() -> bool {
+    settings().is_ok_and(|s| s.enabled && s.outputs)
+}
+
 pub fn configure(action: &str) -> Result<()> {
     let mut s = settings()?;
     if action != "status" {
-        s.enabled = action == "on";
+        if matches!(action, "outputs" | "repos") {
+            s.outputs = action == "outputs";
+        }
+        s.enabled = action != "off";
         if s.enabled {
             ensure!(
                 crate::mux::use_rex(),
@@ -71,10 +82,11 @@ pub fn configure(action: &str) -> Result<()> {
         }
     }
     println!(
-        "Rex workspace layout {}  ·  sidebar {}%  ·  bottom {}%",
+        "Rex workspace layout {}  ·  sidebar {}%  ·  bottom {}%  ·  {}",
         if s.enabled { "on" } else { "off" },
         s.sidebar_percent,
-        s.bottom_percent
+        s.bottom_percent,
+        if s.outputs { "outputs" } else { "repos" }
     );
     Ok(())
 }
@@ -107,25 +119,38 @@ fn managed(session: &Session, paths: &Paths) -> bool {
 
 // Split the whole tree of work panes, including any existing helper splits.
 // Focus stays on the user's terminal. Never resize an already placed panel.
-fn split(sid: &str, anchor: &str, panel: &str, percent: u8) -> Result<String> {
+fn split(
+    sid: &str,
+    anchor: &str,
+    panel: &str,
+    percent: u8,
+    size: Option<(i64, i64)>,
+) -> Result<String> {
     let side = panel == SIDE;
     let fraction = f64::from(percent.clamp(10, 45)) / 100.;
     let mut command = super::terminal_env(None);
     command.extend([
-        std::env::current_exe()?
+        crate::install::aw_path()?
             .to_str()
             .context("invalid aw path")?
             .into(),
         "_rex-panel".into(),
         panel.into(),
     ]);
+    let mut options = json!({"shell":"none","command":command});
+    // Until a client requests the PTY size Rex defaults every new block to
+    // 80x24. Seed the sidebar from the original terminal before either split.
+    if let Some((cols, rows)) = size {
+        let columns = ((cols as f64 * fraction).round() as i64 - 2).clamp(16, 65535);
+        options["size"] = json!({"columns":columns,"rows":rows.clamp(4,65535)});
+    }
     let req = json!({
         "anchor_id":anchor, "focus":false,
         "direction":if side {"horizontal"} else {"vertical"},
         "side":if side {"before"} else {"after"},
         "ratio":if side {fraction} else {1.-fraction},
         "layout":{"block":{"flavor":"com.superlogical.terminal.shell", "label":panel,
-            "options":{"shell":"none","command":command}}}
+            "options":options}}
     });
     let reply = super::query(&[
         "api",
@@ -153,6 +178,11 @@ fn reconcile(rows: &[Row], settings: &Settings) -> Result<bool> {
                 .any(|r| r.window == work.window && r.label == label)
         };
         let sidebar = has(SIDE);
+        let initial_size = if sidebar {
+            None
+        } else {
+            super::size(&work.id).ok()
+        };
         let mut root = work.extra.root.clone();
         if !has(BOTTOM) {
             // A closed bottom pane leaves the sidebar as the left child.
@@ -161,11 +191,23 @@ fn reconcile(rows: &[Row], settings: &Settings) -> Result<bool> {
             } else {
                 &root
             };
-            root = split(&work.extra.sid, anchor, BOTTOM, settings.bottom_percent)?;
+            root = split(
+                &work.extra.sid,
+                anchor,
+                BOTTOM,
+                settings.bottom_percent,
+                None,
+            )?;
             changed = true;
         }
         if !sidebar {
-            split(&work.extra.sid, &root, SIDE, settings.sidebar_percent)?;
+            split(
+                &work.extra.sid,
+                &root,
+                SIDE,
+                settings.sidebar_percent,
+                initial_size,
+            )?;
             changed = true;
         }
     }
@@ -262,11 +304,13 @@ pub fn panel(kind: &str) -> Result<()> {
     let mut last = Instant::now() - REFRESH;
     let mut missing = 0;
     let mut app = ui::App::new(kind == SIDE);
+    resume::report(kind);
     ui::run(|terminal| {
         loop {
             if last.elapsed() >= REFRESH {
                 last = Instant::now();
-                if !settings()?.enabled || !crate::mux::rex_selected()? {
+                let preferences = settings()?;
+                if !preferences.enabled || !crate::mux::rex_selected()? {
                     return Ok(());
                 }
                 if !elected {
@@ -286,7 +330,7 @@ pub fn panel(kind: &str) -> Result<()> {
                                 return Ok(());
                             }
                             missing = 0;
-                            app.update(&rows, me);
+                            app.update(&rows, me, preferences.outputs);
                         } else {
                             missing += 1;
                             if missing >= 4 {

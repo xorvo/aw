@@ -144,6 +144,87 @@ to your Rex server. This works with Rex sessions only. The browser
 remote has been retired for both backends. If you previously installed
 it, see [removing the old login item](#removing-the-old-login-item).
 
+### Agent outputs in Rex
+
+See the [quick reference](docs/outputs.html) for shortcuts and examples.
+Run `aw layout outputs` to enable the sidebar. It starts with the
+conversation in the last focused work pane. Press **Ctrl+B**, then
+**o** to focus the sidebar. **w** toggles between this session and every
+session in the workspace. Click a result or use **↑/↓** and **Enter**.
+**1–9** open numbered results. **Tab** cycles through Outputs, Repos and
+Workspaces. **Esc** returns to the terminal. `aw layout repos` restores
+the repository layout and turns off the publishing prompts.
+
+The Outputs sidebar pairs type labels with Nerd Font icons. Choose a
+Nerd Font Mono in Rex, or set `AW_DASH_ICONS=ascii` before starting
+the panels to keep the text labels alone.
+
+To configure a specific agent manually, run `aw install hooks --agent codex`
+or substitute `claude`, `pi` or `antigravity`.
+
+In a managed workspace, Claude, Codex and Antigravity hooks ask agents to publish completed
+deliverables using `aw output add`. An agent may skip that step. You
+can publish manually from a work pane using the same command.
+
+```sh
+aw output add ./report.pdf --title 'Research summary'
+aw output add ./demo.html --title 'Interactive prototype'
+aw output add --kind branch --repo ./api feature/search
+aw output add https://github.com/example/api/pull/42 --title 'Search changes'
+aw output list --all --json
+aw output open ID --dry-run
+aw output remove ID
+```
+
+Use `--root` to specify a managed workspace when working from an
+external checkout. Pass `--agent` and `--session` for an explicit
+conversation. Without a conversation ID the panel falls back to the
+latest published session for its pane. Outputs from desktop clients
+without a linked terminal can be found in workspace view. For clients
+that supply `last_assistant_message` to Stop hooks, a standalone line
+such as `AW_OUTPUT {"title":"Demo","target":"./demo.html"}` also registers
+an output. Ordinary links in replies and terminal text are ignored.
+
+| Result | Action on open |
+| --- | --- |
+| PR, Jira, Notion, issue, deployment, localhost or other HTTP(S) link | Open the link in the browser |
+| Local branch | Show a local HTML summary with recent commits, keeping the checkout unchanged |
+| Repo or directory | Open the folder in the file manager |
+| HTML, PDF, slides, spreadsheets, documents, images, audio, video | Open with the associated app |
+| Scripts, executables, archives, app bundles and unknown formats | Reveal in Finder on macOS, show the parent folder elsewhere |
+
+Use `--kind` for custom labels. The destination determines how an item
+opens. Use stable links without credentials. The private local index
+under `$AW_INSTALL_DIR/outputs/` stores paths, URLs, titles and session
+metadata. Files stay in place. Branch summaries are generated locally.
+Removing a reference leaves the target intact.
+
+On macOS, Cheers sends a silent, clickable banner for a new output.
+The latest banner replaces the previous one for that conversation.
+Builds with `--thread` group banners by workspace and can show Quick
+Look previews for images, PDFs and videos. Use `--quiet` for one item
+or export `AW_OUTPUT_NOTIFY=0` to mute output notifications. Registration
+works when Cheers is absent or notifications are disabled.
+
+### Restore Rex panels after restart
+
+After upgrading, refresh the Rex bindings and the startup hook for your shell.
+For a zsh setup, run these commands once.
+
+```sh
+aw install rex-bindings
+rex config reload
+aw install shell --shell zsh
+```
+
+The [Rex resume rule](https://www.superlogical.com/rex/docs/customize/resume-rules)
+covers only the sidebar and activity panel. New panels also register their
+restart commands with Rex. If a restored panel opens at a login prompt,
+the hook checks the cached pane against the live workspace before relaunching
+it. Existing work terminals keep their commands. On macOS, the zsh installer
+adds `/usr/local/bin` to the end of the path in Rex when Starship is installed
+there and the directory is missing.
+
 ### Live Rex layout
 
 Run `aw layout on` once. It adds panels to existing Rex workspaces and

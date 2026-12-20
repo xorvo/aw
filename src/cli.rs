@@ -19,9 +19,12 @@ pub enum Cmd {
         #[arg(value_parser = ["auto", "tmux", "rex"])]
         name: Option<String>,
     },
+    /// Publish and open deliverables in the current workspace
+    #[command(alias = "outputs")]
+    Output(crate::output::Args),
     /// Show, enable or disable automatic workspace panels in Rex
     Layout {
-        #[arg(default_value = "status", value_parser = ["on", "off", "status"])]
+        #[arg(default_value = "status", value_parser = ["on", "off", "status", "outputs", "repos"])]
         action: String,
     },
     #[command(name = "_rex-panel", hide = true)]
@@ -270,6 +273,7 @@ pub enum SidebarSide {
 #[derive(Copy, Clone, Debug, ValueEnum)]
 #[value(rename_all = "lower")]
 pub enum AgentKind {
+    Antigravity,
     Claude,
     Codex,
     Pi,

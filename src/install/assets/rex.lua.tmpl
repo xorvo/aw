@@ -1,5 +1,12 @@
 do
   local aw = @AW@
+  -- Limit automatic restarts to AW's two persistent layout helpers.
+  if rex.set then
+    rex.set("resume.trust.aw_panels", {
+      command = { aw, "_rex-panel", { "aw-workspaces", "aw-activity" } },
+      detect = true,
+    })
+  end
   local function popup(keys, ...)
     local command = {aw, ...}
     rex.bind("ctrl+b>" .. keys, function(ctx)

@@ -83,7 +83,7 @@ fn strip(existing: &str, prefix: &str, label: &str) -> (String, bool) {
     (out, true)
 }
 
-fn render(existing: &str, prefix: &str, label: &str, body: &str) -> String {
+pub(super) fn render(existing: &str, prefix: &str, label: &str, body: &str) -> String {
     let open = open_marker(prefix, label);
     let close = close_marker(prefix, label);
     let block = format!("{}\n{}\n{}\n", open, body.trim_end_matches('\n'), close);

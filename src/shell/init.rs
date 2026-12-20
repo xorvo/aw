@@ -22,6 +22,14 @@ pub fn run(shell: ShellKind) -> Result<()> {
         ShellKind::Bash => bash(),
         ShellKind::Fish => fish(),
     };
+    if let Some(kind) = crate::rex::layout::restored_panel() {
+        // Emit only a fixed allowlisted command. Never evaluate pane metadata.
+        match shell {
+            ShellKind::Zsh => println!("if [[ -o interactive && -o login && -t 0 && -t 1 && -z ${{ZSH_EXECUTION_STRING-}} ]]; then command aw _rex-panel {kind} && exit; fi"),
+            ShellKind::Bash => println!("if [[ $- == *i* && -t 0 && -t 1 && -z ${{BASH_EXECUTION_STRING-}} ]] && shopt -q login_shell; then command aw _rex-panel {kind} && exit; fi"),
+            ShellKind::Fish => println!("if status is-interactive; and status is-login; and isatty stdin; and isatty stdout; command aw _rex-panel {kind}; and exit; end"),
+        }
+    }
     print!("{}", text);
     Ok(())
 }
@@ -80,7 +88,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
-    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'focus:Focus a pane'
+    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'output:Publish or open a deliverable' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
     'list:List all workspaces' 'ls:List all workspaces'
@@ -104,7 +112,7 @@ _aw() {
   fi
   case ${words[2]} in
     (backend) _values backend rex tmux auto ;;
-    (layout) _values layout on off status ;;
+    (layout) _values layout on off status outputs repos ;;
     (start|enter|open|delete|rm)
       __aw_workspaces ;;
     (edit-base)
@@ -124,7 +132,7 @@ _aw() {
         local -a sub=(shell hooks tmux-bindings rex-bindings hammerspoon all)
         _describe 'install subcommand' sub
       elif [[ ${words[3]} == hooks ]]; then
-        _arguments '--agent[which agent to wire]:agent:(claude codex pi all)'
+        _arguments '--agent[which agent to wire]:agent:(claude codex pi antigravity all)'
       elif [[ ${words[3]} == shell ]]; then
         _arguments '--shell[which shell rc to write]:shell:(zsh bash fish)'
       fi ;;
@@ -135,11 +143,15 @@ _aw() {
       fi ;;
     (hook)
       _arguments \
-        '--agent[which agent fired]:agent:(claude codex pi)' \
+        '--agent[which agent fired]:agent:(claude codex pi antigravity)' \
         '--event[event name]:event:' \
         '--prompt[prompt text]:prompt:' ;;
   esac
 }
+if ! (( $+functions[compdef] )); then
+  autoload -Uz compinit
+  compinit -i
+fi
 compdef _aw aw
 # <<< aw shell-init (zsh) <<<
 "#)
@@ -201,13 +213,13 @@ __aw_complete() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local subs="backend layout focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
+  local subs="backend layout output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") ); return 0
   fi
 
   case "$cmd" in
-    layout) COMPREPLY=( $(compgen -W "on off status" -- "$cur") ) ;;
+    layout) COMPREPLY=( $(compgen -W "on off status outputs repos" -- "$cur") ) ;;
     backend) COMPREPLY=( $(compgen -W "rex tmux auto" -- "$cur") ) ;;
     start|enter|open|delete|rm)
       COMPREPLY=( $(compgen -W "$(command aw _list-workspaces 2>/dev/null)" -- "$cur") ) ;;
@@ -227,7 +239,7 @@ __aw_complete() {
       if [ "$COMP_CWORD" -eq 2 ]; then
         COMPREPLY=( $(compgen -W "shell hooks tmux-bindings rex-bindings hammerspoon all" -- "$cur") )
       elif [ "$prev" = "--agent" ]; then
-        COMPREPLY=( $(compgen -W "claude codex pi all" -- "$cur") )
+        COMPREPLY=( $(compgen -W "claude codex pi antigravity all" -- "$cur") )
       elif [ "$prev" = "--shell" ]; then
         COMPREPLY=( $(compgen -W "zsh bash fish" -- "$cur") )
       fi ;;
@@ -235,7 +247,7 @@ __aw_complete() {
       [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "zsh bash fish" -- "$cur") ) ;;
     hook)
       case "$prev" in
-        --agent) COMPREPLY=( $(compgen -W "claude codex pi" -- "$cur") ) ;;
+        --agent) COMPREPLY=( $(compgen -W "claude codex pi antigravity" -- "$cur") ) ;;
         *) COMPREPLY=( $(compgen -W "--agent --event --prompt" -- "$cur") ) ;;
       esac ;;
   esac
@@ -280,9 +292,9 @@ __aw_chpwd
 # ---------- Tab completion ----------
 complete -c aw -f
 # Subcommands.
-complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status'
+complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status outputs repos'
 complete -c aw -n '__fish_seen_subcommand_from backend' -a 'rex tmux auto'
-complete -c aw -n '__fish_use_subcommand' -a 'backend layout focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
+complete -c aw -n '__fish_use_subcommand' -a 'backend layout output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
 # Dynamic args.
 complete -c aw -n '__fish_seen_subcommand_from start enter open delete rm' -a '(command aw _list-workspaces 2>/dev/null)'
 complete -c aw -n '__fish_seen_subcommand_from edit-base init'             -a '(command aw _list-bases 2>/dev/null)'
@@ -291,10 +303,10 @@ complete -c aw -n '__fish_seen_subcommand_from switch' -l json -d 'print recent 
 # Dash / install / hook value-enums.
 complete -c aw -n '__fish_seen_subcommand_from dash' -a 'sidebar status-line next-ready park json gc'
 complete -c aw -n '__fish_seen_subcommand_from install' -a 'shell hooks tmux-bindings rex-bindings hammerspoon all'
-complete -c aw -n '__fish_seen_subcommand_from install' -l agent -xa 'claude codex pi all'
+complete -c aw -n '__fish_seen_subcommand_from install' -l agent -xa 'claude codex pi antigravity all'
 complete -c aw -n '__fish_seen_subcommand_from install' -l shell -xa 'zsh bash fish'
 complete -c aw -n '__fish_seen_subcommand_from shell-init completions' -a 'zsh bash fish'
-complete -c aw -n '__fish_seen_subcommand_from hook' -l agent -xa 'claude codex pi'
+complete -c aw -n '__fish_seen_subcommand_from hook' -l agent -xa 'claude codex pi antigravity'
 # <<< aw shell-init (fish) <<<
 "#)
 }

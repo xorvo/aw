@@ -26,7 +26,7 @@ pub fn install(path: Option<&Path>, uninstall: bool) -> Result<()> {
         if path.exists() {
             std::fs::read_to_string(&path)?;
         }
-        let exe = crate::paths::which("aw").unwrap_or(std::env::current_exe()?);
+        let exe = super::aw_path()?;
         let body =
             include_str!("assets/rex.lua.tmpl").replace("@AW@", &serde_json::to_string(&exe)?);
         marker::apply(&path, "--", label, &body)?;

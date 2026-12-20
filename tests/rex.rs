@@ -145,6 +145,8 @@ fn rex_shortcuts_are_reversible() {
     }
     let lua = fs::read_to_string(&path).unwrap();
     assert_eq!(lua.matches(">>> aw rex bindings").count(), 1);
+    assert_eq!(lua.matches("resume.trust.aw_panels").count(), 1);
+    assert!(lua.contains(r#"{ aw, "_rex-panel", { "aw-workspaces", "aw-activity" } }"#));
     assert!(lua.contains("aw-popup") && !lua.contains("@AW@"));
     assert!(lua.contains(r#"popup("a", "dash")"#));
     assert!(lua.contains(r#"popup("/", "dash", "--filter")"#));
@@ -364,4 +366,41 @@ fn hammerspoon_can_list_and_focus_from_outside_rex_in_auto_mode() {
     assert!(calls.contains("focus -s") && calls.contains("-C client:c"));
     ok(&env, env.run(&["backend", "tmux"]));
     assert!(launch(&["backend"]).contains("active: tmux"));
+}
+
+#[test]
+fn restored_panel_needs_matching_live_and_cached_identity() {
+    let env = fixture();
+    let dir = env.state_dir.join("rex");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("layout.json"), r#"[{
+        "id":"block:b","session":"aw-demo","sid":"session:a","window":"window:w",
+        "label":"aw-workspaces","tab":"","title":"","cwd":"","command":""
+    }]"#).unwrap();
+    let config = env.install_dir.join("rex-layout.yaml");
+    fs::write(&config, "enabled: true\n").unwrap();
+    fs::write(env.fake_bin.join("rex"), r#"#!/bin/sh
+test "$*" = "--autostart=false --timeout 2s session inspect block:b --json" || exit 4
+cat "$HOME/view"
+"#).unwrap();
+    let view = |session, label| {
+        let value = serde_json::json!({
+            "label":"aw-demo","session_id":session,"windows":[{"layers":[{
+                "kind":"tiled","blocks":[{"block_id":"block:b","label":label}]
+            }]}]
+        });
+        fs::write(env.home.join("view"), value.to_string()).unwrap();
+    };
+    let init = |shell| inside(&env, &["shell-init", shell]);
+    view("session:a", "aw-workspaces");
+    for shell in ["bash","zsh","fish"] {
+        assert!(init(shell).contains("command aw _rex-panel aw-workspaces"));
+    }
+    view("session:b", "aw-workspaces");
+    assert!(!init("zsh").contains("_rex-panel"));
+    view("session:a", "shell");
+    assert!(!init("zsh").contains("_rex-panel"));
+    view("session:a", "aw-workspaces");
+    fs::write(&config, "enabled: false\n").unwrap();
+    assert!(!init("zsh").contains("_rex-panel"));
 }

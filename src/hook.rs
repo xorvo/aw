@@ -3,7 +3,7 @@
 //! extension. Reads the agent's stdin payload (if any), maps the event to
 //! a status, and atomically writes the per-pane state file.
 
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 
 use anyhow::Result;
 
@@ -13,6 +13,7 @@ use crate::mux;
 
 pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> {
     let agent_name = match agent {
+        AgentKind::Antigravity => "antigravity",
         AgentKind::Claude => "claude",
         AgentKind::Codex => "codex",
         AgentKind::Pi => "pi",
@@ -21,15 +22,6 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
         // `--agent all` doesn't make sense for a hook firing, but tolerate it
         // by treating as 'unknown'.
         AgentKind::All => "agent",
-    };
-
-    let pane_id = match mux::current_pane() {
-        Some(p) => p,
-        None => {
-            // Not in tmux — silently no-op so a misconfigured hook doesn't
-            // break the agent.
-            return Ok(());
-        }
     };
 
     // Determine the new status for this (agent, event) pair.
@@ -44,6 +36,19 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
         serde_json::from_str(&read_stdin_lossy()).unwrap_or_default();
     let prompt_from_stdin = extract_prompt(&stdin_payload);
     let session_id_from_stdin = extract_session_id(&stdin_payload);
+
+    let Some(pane_id) = mux::current_pane() else {
+        // Desktop clients may have a workspace and a conversation but no PTY.
+        crate::output::hook(
+            agent_name,
+            event,
+            &stdin_payload,
+            "",
+            "",
+            session_id_from_stdin.as_deref().unwrap_or(""),
+        );
+        return Ok(());
+    };
 
     // Load any existing state to preserve `last_prompt` across events that
     // don't carry one.
@@ -126,6 +131,15 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
 
     state.write_atomic(&path)?;
 
+    crate::output::hook(
+        agent_name,
+        event,
+        &stdin_payload,
+        &pane_id,
+        &state.workspace,
+        &state.session_id,
+    );
+
     // Shadow the session into the durable manifest so `aw resurrect` can
     // rebuild it after a tmux-server death. Best-effort: state files are
     // the primary record, the manifest is recovery data.
@@ -171,6 +185,7 @@ fn forget_previous_agent(state: &mut PaneState) {
 
 fn map_event(agent: &str, event: &str) -> Option<Status> {
     match (agent, event) {
+        ("antigravity", "SessionStart" | "Stop") => Some(Status::Idle),
         // Fires on startup, resume and `/clear` — the moments the conversation
         // id can change — with Claude waiting for input. (Also on compaction,
         // where `run` keeps the prior status.)
@@ -208,7 +223,7 @@ fn map_event(agent: &str, event: &str) -> Option<Status> {
 /// report the parent conversation's `session_id` (observed on Claude Code
 /// 2.1.330), so it is safe to record.
 fn extract_session_id(v: &serde_json::Value) -> Option<String> {
-    for key in ["session_id", "sessionId", "rollout_id"] {
+    for key in ["rootConversationId", "conversationId", "session_id", "sessionId", "rollout_id"] {
         if let Some(s) = v.get(key).and_then(|v| v.as_str()) {
             if !s.is_empty() {
                 return Some(s.to_string());
@@ -260,6 +275,9 @@ fn ps_parent(pid: u32) -> Option<(u32, String)> {
 }
 
 fn read_stdin_lossy() -> String {
+    if std::io::stdin().is_terminal() {
+        return String::new();
+    }
     let mut buf = String::new();
     let _ = std::io::stdin().read_to_string(&mut buf);
     buf

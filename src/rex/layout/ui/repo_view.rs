@@ -147,7 +147,7 @@ impl RepoView {
 }
 
 // Preserve the filename and as much of the directory as the panel allows.
-fn tail(s: &str, limit: usize) -> String {
+pub(super) fn tail(s: &str, limit: usize) -> String {
     if Span::raw(s).width() <= limit {
         return s.to_owned();
     }

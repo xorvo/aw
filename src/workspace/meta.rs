@@ -28,7 +28,22 @@ impl WorkspaceMeta {
         let name = read_trimmed(&meta_dir.join("name"))?;
         let base = read_trimmed(&meta_dir.join("base")).unwrap_or_else(|| "default".into());
         let created = read_trimmed(&meta_dir.join("created")).unwrap_or_else(|| "unknown".into());
-        Some(Self { name, base, created })
+        Some(Self {
+            name,
+            base,
+            created,
+        })
+    }
+
+    pub fn containing(
+        paths: &crate::paths::Paths,
+        path: &Path,
+    ) -> Option<(std::path::PathBuf, Self)> {
+        let base = paths.workspaces_dir.canonicalize().ok()?;
+        let full = path.canonicalize().ok()?;
+        let root = full.ancestors().find(|p| p.parent() == Some(&base))?;
+        let meta = Self::read(root)?;
+        (root.file_name()?.to_str()? == meta.name).then(|| (root.to_owned(), meta))
     }
 
     pub fn write(workspace_dir: &Path, name: &str, base: &str, created: &str) -> Result<()> {

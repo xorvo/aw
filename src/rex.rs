@@ -61,6 +61,7 @@ fn terminal_env(workspace: Option<(&str, &str)>) -> Vec<String> {
         vars.push("AW_BACKEND=rex".into());
     }
     for key in [
+        "AW_DASH_ICONS",
         "AW_STATE_DIR",
         "AW_INSTALL_DIR",
         "AW_CONFIG_FILE",

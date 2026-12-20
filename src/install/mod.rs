@@ -7,10 +7,17 @@
 //!    with `# >>> aw <name> >>>` / `# <<< aw <name> <<<` markers so a
 //!    re-run replaces the block in place.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::cli::{AgentKind, InstallCmd, ShellKind};
 
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod hammerspoon;
@@ -44,6 +51,7 @@ fn run_shell(shell: Option<ShellKind>) -> Result<()> {
 
 fn run_hooks(agent: AgentKind) -> Result<()> {
     match agent {
+        AgentKind::Antigravity => antigravity::install(),
         AgentKind::Claude => claude::install(),
         AgentKind::Codex => codex::install(),
         AgentKind::Pi => pi::install(),
@@ -103,4 +111,44 @@ fn detect_shell() -> Option<ShellKind> {
     } else {
         None
     }
+}
+
+/// Use a stable Homebrew symlink when it points at this exact binary.
+/// A different aw earlier on PATH must never take over the installation.
+pub(crate) fn aw_path() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    Ok(std::env::split_paths(&path)
+        .map(|dir| dir.join("aw"))
+        .find(|p| p.is_absolute() && p.canonicalize().as_ref().ok() == Some(&exe))
+        .unwrap_or(exe))
+}
+
+fn read_optional(path: &Path) -> Result<String> {
+    match fs::read_to_string(path) {
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.is_symlink() => {
+            Ok(String::new())
+        }
+        Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
+    }
+}
+
+/// Commit a validated edit in the same directory. Follow dotfile symlinks.
+fn write_config(path: &Path, body: &str) -> Result<()> {
+    let target = if path.is_symlink() {
+        path.canonicalize()?
+    } else {
+        path.to_owned()
+    };
+    let dir = target.parent().context("missing config directory")?;
+    fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    if let Ok(meta) = target.metadata() {
+        tmp.as_file().set_permissions(meta.permissions())?;
+    }
+    tmp.write_all(body.as_bytes())?;
+    tmp.persist(&target)
+        .with_context(|| format!("write {}", path.display()))?;
+    Ok(())
 }

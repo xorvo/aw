@@ -390,3 +390,18 @@ fn install_all_leaves_no_login_service() {
         assert_eq!(env.run(args).status.code(), Some(2));
     }
 }
+
+#[test]
+fn rex_prompt_path_precedes_existing_starship_init_once() {
+    let env = TestEnv::new();
+    let path = env.home.join(".zshrc");
+    let original = r#"eval "$(starship init zsh)""#;
+    std::fs::write(&path, original).unwrap();
+    for _ in 0..2 {
+        assert!(env.run(&["install", "shell", "--shell", "zsh"]).status.success());
+    }
+    let rc = std::fs::read_to_string(path).unwrap();
+    assert_eq!(rc.matches("path+=(/usr/local/bin)").count(), 1);
+    assert!(rc.find("path+=(").unwrap() < rc.find(original).unwrap());
+    assert!(rc.contains("REX_BLOCK") && rc.contains("darwin"));
+}

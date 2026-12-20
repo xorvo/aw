@@ -55,7 +55,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
-    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'focus:Focus a pane'
+    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'output:Publish or open a deliverable' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
     'list:List all workspaces' 'ls:List all workspaces'
@@ -79,7 +79,7 @@ _aw() {
   fi
   case ${words[2]} in
     (backend) _values backend rex tmux auto ;;
-    (layout) _values layout on off status ;;
+    (layout) _values layout on off status outputs repos ;;
     (start|enter|open|delete|rm)
       __aw_workspaces ;;
     (edit-base)
@@ -99,7 +99,7 @@ _aw() {
         local -a sub=(shell hooks tmux-bindings rex-bindings hammerspoon all)
         _describe 'install subcommand' sub
       elif [[ ${words[3]} == hooks ]]; then
-        _arguments '--agent[which agent to wire]:agent:(claude codex pi all)'
+        _arguments '--agent[which agent to wire]:agent:(claude codex pi antigravity all)'
       elif [[ ${words[3]} == shell ]]; then
         _arguments '--shell[which shell rc to write]:shell:(zsh bash fish)'
       fi ;;
@@ -110,10 +110,14 @@ _aw() {
       fi ;;
     (hook)
       _arguments \
-        '--agent[which agent fired]:agent:(claude codex pi)' \
+        '--agent[which agent fired]:agent:(claude codex pi antigravity)' \
         '--event[event name]:event:' \
         '--prompt[prompt text]:prompt:' ;;
   esac
 }
+if ! (( $+functions[compdef] )); then
+  autoload -Uz compinit
+  compinit -i
+fi
 compdef _aw aw
 # <<< aw shell-init (zsh) <<<

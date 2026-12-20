@@ -141,10 +141,10 @@ impl TestEnv {
         )
         .expect("write default config");
 
-        // Drop in shims for every editor `aw` might try to launch.
+        // Keep editor launches and notification tests away from host apps.
         // Each is `exit 0` — `command -v` finds them, the launch returns
         // immediately, and no Cursor/VS Code window pops up mid-test.
-        for name in ["cursor", "code", "nvim", "vim", "nano", "open", "xdg-open"] {
+        for name in ["cursor", "code", "nvim", "vim", "nano", "open", "xdg-open", "cheers"] {
             let p = fake_bin.join(name);
             std::fs::write(&p, "#!/bin/sh\nexit 0\n").unwrap();
             #[cfg(unix)]
@@ -265,6 +265,8 @@ pub fn sandbox_env(env: &TestEnv) -> Vec<(&'static str, String)> {
         ("AW_CONFIG_FILE", env.config_path.display().to_string()),
         ("AW_STATE_DIR", env.state_dir.display().to_string()),
         ("TMUX_TMPDIR", env.tmp.path().display().to_string()),
+        ("AW_DASH_NOTIFY", "0".into()),
+        ("AW_OUTPUT_NOTIFY", "0".into()),
     ]
 }
 
@@ -277,18 +279,8 @@ fn configure_env(cmd: &mut Command, env: &TestEnv) {
                                // detection (parent walk) doesn't escape into
                                // a real `.agent-workspace/` outside the test.
         .env_clear()
-        .env("HOME", &env.home)
+        .envs(sandbox_env(env))
         .env("PATH", path)
-        .env("AW_INSTALL_DIR", &env.install_dir)
-        .env("AW_WORKSPACES_DIR", &env.workspaces_dir)
-        .env("AW_BIN_DIR", &env.bin_dir)
-        .env("AW_CONFIG_FILE", &env.config_path)
-        .env("AW_STATE_DIR", &env.state_dir)
-        // Insulate the test from any tmux server running on the host: tmux
-        // looks for sockets under `$TMUX_TMPDIR/tmux-<uid>/`. We point at a
-        // fresh sandbox dir, so `tmux list-panes -a` finds no server and
-        // `aw dash` returns only state-file-derived rows.
-        .env("TMUX_TMPDIR", env.tmp.path())
         .env("GIT_AUTHOR_NAME", "test")
         .env("GIT_AUTHOR_EMAIL", "t@e")
         .env("GIT_COMMITTER_NAME", "test")

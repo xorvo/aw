@@ -45,7 +45,17 @@ esac"#,
         "--attention",
         "hello $(uname)",
     ];
-    let sent = env.run(&args);
+    assert!(!env.run(&args).status.success());
+    // Opt in only with a PATH containing the test doubles.
+    let sent = Command::new(aw_bin())
+        .env_clear()
+        .envs(sandbox_env(&env))
+        .env("PATH", &env.fake_bin)
+        .env("AW_DASH_NOTIFY", "1")
+        .current_dir(&env.home)
+        .args(args)
+        .output()
+        .unwrap();
     assert!(sent.status.success(), "{sent:?}");
     let text = String::from_utf8(sent.stdout).unwrap();
     assert!(text.contains("--attention\n") && text.contains("--message=hello $(uname)"));

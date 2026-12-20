@@ -207,6 +207,11 @@ fn branch_report_escapes_markup_and_does_not_switch_branches() {
 fn hooks_only_emit_in_managed_workspaces_and_persist_explicit_records() {
     let env = setup();
     let root = env.workspaces_dir.join("demo");
+    // The first synchronous capability probe is enough to detect a leak.
+    // Never let this fixture reach the developer's installed Cheers.
+    let shim = env.fake_bin.join("cheers");
+    fs::write(&shim, "#!/bin/sh\n: > \"$HOME/cheers-called\"\n").unwrap();
+    fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
     let hook = |agent: &str, event: &str, payload: Value| {
         let out = env.run_with_stdin(
             &["hook", "--agent", agent, "--event", event],
@@ -236,6 +241,7 @@ fn hooks_only_emit_in_managed_workspaces_and_persist_explicit_records() {
     );
     assert_eq!(list(&env, &["--all"]).len(), 1);
     assert_eq!(list(&env, &["--session", "abc"])[0]["title"], "Demo");
+    assert!(!env.home.join("cheers-called").exists(), "test hook called Cheers");
 }
 #[test]
 fn antigravity_setup_preserves_other_hooks() {

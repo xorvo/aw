@@ -11,6 +11,7 @@ Commands:
   output       Publish and open deliverables in the current workspace
   layout       Show, enable or disable automatic workspace panels in Rex
   focus        Focus a live pane by its full id
+  notify       Send a clickable notification for an exact Rex conversation
   init         Initialize base workspace (default: 'default')
   create       Create a new workspace from a base
   list         List all workspaces

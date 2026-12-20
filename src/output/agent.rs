@@ -48,13 +48,16 @@ pub(crate) fn hook(
         } else {
             String::new()
         };
-        let text = format!(
+        let mut text = format!(
             "For finished deliverables in this aw workspace, run `aw output add --agent {agent} --session {session}{pane_arg} --title 'Short title' TARGET` before replying. \
              TARGET is an existing file, directory or stable HTTP(S) URL (PR, Notion page, Jira issue, preview, media, etc.). \
              For a local branch use --kind branch --repo /path/to/repo and the branch name as TARGET. \
              Only publish intentional results of this task. Skip credentials, signed URLs, incidental references and scratch files. \
              Never create or send anything externally for this. Skip when there is no deliverable. Registration is best effort."
         );
+        if !pane_arg.is_empty() && crate::dash::notify::matches_sender(pane, session, &cwd) {
+            text.push_str(&format!(" If the user asks for a notification that jumps back to this conversation, use `aw notify --session {session}{pane_arg} 'Message'`. Add --attention for requests that need a response."));
+        }
         if agent == "antigravity" {
             println!(
                 "{}",
@@ -96,10 +99,12 @@ pub(crate) fn hook(
         item.agent = agent.into();
         item.pane = pane.into();
         if let Ok((item, true)) = store.publish(item) {
-            latest = Some(item);
+            if let Some(previous) = latest.replace(item) {
+                store.notify(&previous, true);
+            }
         }
     }
     if let Some(item) = latest {
-        store.notify(&item);
+        store.notify(&item, false);
     }
 }

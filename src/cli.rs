@@ -33,7 +33,14 @@ pub enum Cmd {
         panel: String,
     },
     /// Focus a live pane by its full id
-    Focus { pane: String },
+    Focus {
+        pane: String,
+        /// Only focus if this conversation still owns the Rex pane
+        #[arg(long)]
+        session: Option<String>,
+    },
+    /// Send a clickable notification for an exact Rex conversation
+    Notify(crate::dash::notify::Args),
     /// Initialize base workspace (default: 'default')
     Init {
         #[arg(default_value = "default")]

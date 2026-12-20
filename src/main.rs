@@ -23,7 +23,7 @@ fn main() -> Result<()> {
         return mux::configure(name.as_deref());
     }
     match &cli.command {
-        Cmd::Migrate { .. } => mux::select_rex(),
+        Cmd::Migrate { .. } | Cmd::Notify(_) | Cmd::Focus { session: Some(_), .. } => mux::select_rex(),
         Cmd::Hook { .. } => mux::select_hook(),
         _ => mux::select()?,
     }
@@ -32,7 +32,9 @@ fn main() -> Result<()> {
         Cmd::Output(args) => output::run(args),
         Cmd::Layout { action } => rex::layout::configure(&action),
         Cmd::RexPanel { panel } => rex::layout::panel(&panel),
-        Cmd::Focus { pane } => mux::switch_to_pane(&pane),
+        Cmd::Notify(args) => dash::notify::send(args),
+        Cmd::Focus { pane, session: Some(session) } => dash::notify::focus(&pane, &session),
+        Cmd::Focus { pane, session: None } => mux::switch_to_pane(&pane),
         Cmd::Init { base } => workspace::init::run(&base),
         Cmd::Create { name, base } => workspace::create::run(&name, &base),
         Cmd::List => workspace::list::run(),

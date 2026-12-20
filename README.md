@@ -206,6 +206,18 @@ Look previews for images, PDFs and videos. Use `--quiet` for one item
 or export `AW_OUTPUT_NOTIFY=0` to mute output notifications. Registration
 works when Cheers is absent or notifications are disabled.
 
+### Return to a Rex conversation from Cheers
+
+With the Cheers 3 preview installed, use the explicit pane and agent conversation IDs supplied by the AW hook. Background agents may inherit another terminal’s environment.
+
+```sh
+aw notify --pane "$pane_id" --session "$conversation_id" --attention "Ready for review"
+```
+
+Use `--dry-run` to inspect the callback without posting or `--inbox-only` for a silent Inbox entry. A click asks AW to verify the recorded conversation, agent process when known, and live Rex workspace before switching to that pane. Closed or reused panes fail the check. Switching between workspaces requires a connected Rex app with client actions available. The command never starts a replacement conversation.
+
+Rex waiting hooks use Cheers when it supports direct callbacks. Other backends retain system notifications. AW output notifications still open their deliverable. New results stay separate in Cheers history even when they share one banner. Use `AW_DASH_NOTIFY=0` to disable AW notifications or `AW_OUTPUT_NOTIFY=0` for just the deliverables.
+
 ### Restore Rex panels after restart
 
 After upgrading, refresh the Rex bindings and the startup hook for your shell.

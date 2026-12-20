@@ -85,7 +85,7 @@ fn query(args: &[&str]) -> Result<Value> {
 pub fn current_pane() -> Option<String> {
     std::env::var("REX_BLOCK").ok().filter(|id| valid_block(id))
 }
-fn valid_block(id: &str) -> bool {
+pub(crate) fn valid_block(id: &str) -> bool {
     id.strip_prefix("block:")
         .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }

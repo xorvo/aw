@@ -188,7 +188,7 @@ impl Store {
         }
         destination.open()
     }
-    fn notify(&self, item: &Item) {
+    fn notify(&self, item: &Item, inbox_only: bool) {
         if env::var("AW_OUTPUT_NOTIFY").as_deref() == Ok("0")
             || env::var("AW_DASH_NOTIFY").as_deref() == Ok("0")
         {
@@ -215,10 +215,21 @@ impl Store {
             .arg(format!("--id=aw-{group}-{session}"))
             .arg("--sound=none");
         // Support the Homebrew release as well as preview builds.
-        let modern = Command::new(cmd.get_program())
+        let help = Command::new(cmd.get_program())
             .args(["send", "--help"])
             .output()
-            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("--thread"));
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        if inbox_only {
+            if !help.contains("--inbox-only") {
+                return;
+            }
+            cmd.arg("--inbox-only");
+        }
+        if help.contains("--keep-history") {
+            cmd.args(["--source=aw", "--keep-history"]);
+        }
+        let modern = help.contains("--thread");
         if modern {
             cmd.arg(format!("--thread=aw-{group}"));
         }
@@ -326,7 +337,7 @@ pub fn run(args: Args) -> Result<()> {
             let (item, changed) = store.publish(item)?;
             println!("{}  {}  {}", item.id, item.kind, item.title);
             if changed && !quiet {
-                store.notify(&item);
+                store.notify(&item, false);
             }
         }
         Action::List { all, json } => {

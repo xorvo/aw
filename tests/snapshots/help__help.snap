@@ -7,32 +7,35 @@ Manage isolated workspaces for AI agents
 Usage: aw <COMMAND>
 
 Commands:
-  backend      Show or set the default session backend (AW_BACKEND overrides this)
-  output       Publish and open deliverables in the current workspace
-  layout       Show, enable or disable automatic workspace panels in Rex
-  focus        Focus a live pane by its full id
-  notify       Send a clickable notification for an exact Rex conversation
-  init         Initialize base workspace (default: 'default')
-  create       Create a new workspace from a base
-  list         List all workspaces
-  start        Enter workspace using the configured session backend
-  delete       Delete a workspace
-  config       Show configuration file location
-  edit-config  Open config file in default editor
-  edit-base    Open base workspace directory in editor
-  sync         Sync all repos in current workspace with remote
-  reset        Reset all repos in current workspace to the remote default branch
-  open-home    Open tool home directory in editor
-  migrate      Copy live aw tmux sessions to Rex and switch after verifying each agent
-  resurrect    Recover sessions and resume agents after a server restart
-  snapshot     Save the live aw session layout to the resurrect manifest (run before a planned shutdown; restore later with `aw resurrect`)
-  switch       List recent agents for Hammerspoon and other launchers
-  dash         Rex or tmux dashboard for live agent state
-  hook         Write an agent state transition (called by Claude/Codex/pi hooks)
-  shell-init   Print shell hook for eval (e.g. `eval "$(aw shell-init zsh)"`)
-  completions  Print shell completions
-  install      Interactive setup helpers
-  self         Self-management: check for updates, upgrade in place
+  backend       Show or set the default session backend (AW_BACKEND overrides this)
+  context       Show this workspace and the available conversation identity
+  instructions  Preview or edit the guidance agents receive in this workspace
+  doctor        Check agent integration files and available commands
+  output        Publish and open deliverables in the current workspace
+  layout        Show, enable or disable automatic workspace panels in Rex
+  focus         Focus a live pane by its full id
+  notify        Send a clickable notification for an exact Rex conversation
+  init          Initialize base workspace (default: 'default')
+  create        Create a new workspace from a base
+  list          List all workspaces
+  start         Enter workspace using the configured session backend
+  delete        Delete a workspace
+  config        Show configuration file location
+  edit-config   Open config file in default editor
+  edit-base     Open base workspace directory in editor
+  sync          Sync all repos in current workspace with remote
+  reset         Reset all repos in current workspace to the remote default branch
+  open-home     Open tool home directory in editor
+  migrate       Copy live aw tmux sessions to Rex and switch after verifying each agent
+  resurrect     Recover sessions and resume agents after a server restart
+  snapshot      Save the live aw session layout to the resurrect manifest (run before a planned shutdown; restore later with `aw resurrect`)
+  switch        List recent agents for Hammerspoon and other launchers
+  dash          Rex or tmux dashboard for live agent state
+  hook          Write an agent state transition (called by Claude/Codex/pi hooks)
+  shell-init    Print shell hook for eval (e.g. `eval "$(aw shell-init zsh)"`)
+  completions   Print shell completions
+  install       Interactive setup helpers
+  self          Self-management: check for updates, upgrade in place
 
 Options:
   -h, --help     Print help

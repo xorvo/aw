@@ -93,6 +93,17 @@ esac
         &["new-session", "-d", "-s", "aw-demo", "-c", cwd, "sleep 120"],
     );
     let source = Source(env);
+    // A detached server can reply before the child has switched to -c.
+    // Wait for the real cwd before comparing consecutive inventories.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let actual = tmux(&source.0, &["display-message", "-p", "-t", "%0", "#{pane_current_path}"]);
+        if fs::canonicalize(actual.trim()).ok() == Some(dir.canonicalize().unwrap()) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "unexpected cwd: {actual}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     stamp(&source.0, "%0", "codex", "first");
     source
 }

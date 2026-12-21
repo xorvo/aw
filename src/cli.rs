@@ -19,6 +19,15 @@ pub enum Cmd {
         #[arg(value_parser = ["auto", "tmux", "rex"])]
         name: Option<String>,
     },
+    /// Show this workspace and the available conversation identity
+    Context,
+    /// Preview or edit the guidance agents receive in this workspace
+    Instructions {
+        #[command(subcommand)]
+        action: Option<crate::instructions::Action>,
+    },
+    /// Check agent integration files and available commands
+    Doctor,
     /// Publish and open deliverables in the current workspace
     #[command(alias = "outputs")]
     Output(crate::output::Args),
@@ -236,7 +245,9 @@ pub enum InstallCmd {
         #[arg(long)]
         shell: Option<ShellKind>,
     },
-    /// Wire agent hooks into Claude/Codex/pi configs
+    /// Install the shared fallback skill for agents without prompt hooks
+    Skill,
+    /// Wire agent hooks or install the fallback skill
     Hooks {
         #[arg(long)]
         agent: Option<AgentKind>,

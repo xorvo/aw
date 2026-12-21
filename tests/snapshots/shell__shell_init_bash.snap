@@ -57,7 +57,7 @@ __aw_complete() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local subs="backend layout output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
+  local subs="backend layout context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") ); return 0
   fi
@@ -81,9 +81,9 @@ __aw_complete() {
       [ "$COMP_CWORD" -eq 2 ] && COMPREPLY=( $(compgen -W "sidebar status-line next-ready park json gc" -- "$cur") ) ;;
     install)
       if [ "$COMP_CWORD" -eq 2 ]; then
-        COMPREPLY=( $(compgen -W "shell hooks tmux-bindings rex-bindings hammerspoon all" -- "$cur") )
+        COMPREPLY=( $(compgen -W "shell hooks skill tmux-bindings rex-bindings hammerspoon all" -- "$cur") )
       elif [ "$prev" = "--agent" ]; then
-        COMPREPLY=( $(compgen -W "claude codex pi antigravity all" -- "$cur") )
+        COMPREPLY=( $(compgen -W "claude codex pi antigravity opencode kimi all" -- "$cur") )
       elif [ "$prev" = "--shell" ]; then
         COMPREPLY=( $(compgen -W "zsh bash fish" -- "$cur") )
       fi ;;

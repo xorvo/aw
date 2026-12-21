@@ -144,6 +144,44 @@ to your Rex server. This works with Rex sessions only. The browser
 remote has been retired for both backends. If you previously installed
 it, see [removing the old login item](#removing-the-old-login-item).
 
+### Workspace guidance for agents
+
+AW supplies short instructions about shared repositories and worktrees,
+conversation names, completed outputs and requested Cheers notifications.
+It works in managed workspaces even with panels disabled. The hooks append
+your personal preferences first, then the current workspace's preferences.
+They leave shared `AGENTS.md` and `CLAUDE.md` files and their symlinks alone.
+
+```sh
+aw context                     # workspace, backend and known conversation
+aw instructions                # preview the combined guidance
+aw instructions edit           # .agent-workspace/instructions.md
+aw instructions edit --global  # ~/.agent-workspaces/instructions.md
+aw doctor                      # check local tools and hook configuration
+```
+
+Both preference files are optional. Use plain UTF-8 Markdown up to 8 KiB
+each. AW skips linked or oversized instruction files and reports the
+problem on stderr. The editor follows `VISUAL`, then `EDITOR`, then `vi`.
+Only put information here that you want agents to receive. Set
+`AW_INSTRUCTIONS=0` before starting an agent to disable AW guidance and
+automatic output registration. Manual output commands remain available.
+
+| Agent | How guidance arrives |
+| --- | --- |
+| Claude Code, Codex | On prompt submission |
+| Antigravity CLI | At session start and before inference when the instructions or target change |
+| Pi | Through the AW extension before each agent turn |
+| OpenCode, Kimi | On demand through the shared `aw-workspace` skill or manually wired compatible prompt hooks |
+
+After upgrading, run `aw install hooks --agent antigravity` to enable
+resume updates and `aw install hooks --agent pi` to refresh Pi. Use
+`aw install skill` for the shared fallback in `~/.agents/skills/`.
+Restart affected agents for configuration changes to take effect.
+A shared server can have a conversation ID without a verified pane.
+In that case use workspace view to find the output. AW omits the
+notification shortcut when the pane cannot be matched to the workspace.
+
 ### Agent outputs in Rex
 
 See the [quick reference](docs/outputs.html) for shortcuts and examples.
@@ -153,7 +191,17 @@ conversation in the last focused work pane. Press **Ctrl+B**, then
 session in the workspace. Click a result or use **↑/↓** and **Enter**.
 **1–9** open numbered results. **Tab** cycles through Outputs, Repos and
 Workspaces. **Esc** returns to the terminal. `aw layout repos` restores
-the repository layout and turns off the publishing prompts.
+the repository layout. Outputs is the default for `aw layout on` unless
+you saved an explicit preference. Use `aw layout outputs` once to replace
+an older saved Repos preference.
+
+With the layout enabled, AW follows agent-reported conversation titles in
+the activity panel and default Rex pane labels. A default tab follows its
+only working pane. Splitting the work area restores the original tab name.
+Custom pane and tab labels take precedence independently. Agents that
+expose no title keep their existing labels. To reload panels after
+upgrading, use `aw layout off`, wait for them to close, then `aw layout on`.
+This recreates the panel splits and leaves work terminals running.
 
 The Outputs sidebar pairs type labels with Nerd Font icons. Choose a
 Nerd Font Mono in Rex, or set `AW_DASH_ICONS=ascii` before starting
@@ -162,7 +210,7 @@ the panels to keep the text labels alone.
 To configure a specific agent manually, run `aw install hooks --agent codex`
 or substitute `claude`, `pi` or `antigravity`.
 
-In a managed workspace, Claude, Codex and Antigravity hooks ask agents to publish completed
+In a managed workspace, AW instructions ask agents to publish completed
 deliverables using `aw output add`. An agent may skip that step. You
 can publish manually from a work pane using the same command.
 

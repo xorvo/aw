@@ -17,6 +17,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod guidance;
+pub use guidance::doctor;
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
@@ -30,6 +32,7 @@ pub mod tmux;
 pub fn run(cmd: InstallCmd) -> Result<()> {
     match cmd {
         InstallCmd::Shell { shell } => run_shell(shell),
+        InstallCmd::Skill => guidance::skill(),
         InstallCmd::Hooks { agent } => run_hooks(agent.unwrap_or(AgentKind::All)),
         InstallCmd::RexBindings { config, uninstall } => rex::install(config.as_deref(), uninstall),
         InstallCmd::TmuxBindings { config } => tmux::install(config.as_deref()),
@@ -55,19 +58,20 @@ fn run_hooks(agent: AgentKind) -> Result<()> {
         AgentKind::Claude => claude::install(),
         AgentKind::Codex => codex::install(),
         AgentKind::Pi => pi::install(),
-        AgentKind::Opencode | AgentKind::Kimi => {
-            // No hook installer yet — these agents are supported at runtime
-            // (`aw hook --agent opencode|kimi`, resurrect resume commands)
-            // but their hook configs must be wired by hand for now.
-            println!("ℹ️  No automatic hook installer for this agent yet.");
-            println!("   Wire its hooks to call: aw hook --agent <agent> --event <event>");
-            Ok(())
-        }
+        AgentKind::Opencode | AgentKind::Kimi => guidance::skill(),
         AgentKind::All => {
             // Best-effort: each step prints its own status; don't bail early.
             let _ = claude::install();
             let _ = codex::install();
             let _ = pi::install();
+            if crate::paths::which("agy").is_some() {
+                if let Err(e) = antigravity::install() {
+                    eprintln!("aw: {e:#}");
+                }
+            }
+            if let Err(e) = guidance::skill() {
+                eprintln!("aw: {e:#}");
+            }
             Ok(())
         }
     }

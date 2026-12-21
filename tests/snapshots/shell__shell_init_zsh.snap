@@ -55,7 +55,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
-    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'output:Publish or open a deliverable' 'focus:Focus a pane'
+    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'context:Show workspace identity' 'instructions:Show or edit AW guidance' 'doctor:Check agent integrations' 'output:Publish or open a deliverable' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
     'list:List all workspaces' 'ls:List all workspaces'
@@ -96,10 +96,10 @@ _aw() {
       fi ;;
     (install)
       if (( CURRENT == 3 )); then
-        local -a sub=(shell hooks tmux-bindings rex-bindings hammerspoon all)
+        local -a sub=(shell hooks skill tmux-bindings rex-bindings hammerspoon all)
         _describe 'install subcommand' sub
       elif [[ ${words[3]} == hooks ]]; then
-        _arguments '--agent[which agent to wire]:agent:(claude codex pi antigravity all)'
+        _arguments '--agent[which agent to wire]:agent:(claude codex pi antigravity opencode kimi all)'
       elif [[ ${words[3]} == shell ]]; then
         _arguments '--shell[which shell rc to write]:shell:(zsh bash fish)'
       fi ;;

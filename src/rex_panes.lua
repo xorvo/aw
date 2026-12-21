@@ -10,6 +10,10 @@ local function inspect(session)
   for index, window in ipairs(view.windows) do
     for _, layer in ipairs(window.layers) do
       local root = layer.layout or {}
+      local other = false
+      for _, block in ipairs(layer.blocks) do
+        if block.creator_name ~= "com.superlogical.terminal" then other = true end
+      end
       for _, block in ipairs(layer.blocks) do
         if block.creator_name == "com.superlogical.terminal" then
           local function read(method)
@@ -24,6 +28,7 @@ local function inspect(session)
             focused=block.block_id==window.focused_block_id,
             tab=window.label or "", label=block.label or "", title="", cwd="", command="" }
           if layer.kind == "tiled" then
+            row.other = other
             row.root = anchor(root)
             if root.split then row.right = anchor(root.split.after) end
           end
@@ -31,12 +36,18 @@ local function inspect(session)
               and row.label ~= "aw-activity" and row.label ~= "aw-sidebar" and row.label ~= "aw-popup" then
             local fg = read("process").foreground or {}
             row.cwd, row.command = fg.cwd or "", fg.name or ""
-            row.title = read("title").title or ""
-            local status = (read("program_status").records or {})[1]
-            if status and (not status.owner or status.owner.pid == fg.pid) then
+            local title = read("title")
+            if not title.owner or title.owner.pid == fg.pid then row.title = title.title or "" end
+            local status
+            for _, record in ipairs(read("program_status").records or {}) do
+              if record.owner and record.owner.pid == fg.pid then status = record; break end
+              if not record.owner and not status then status = record end
+            end
+            if status then
+              row.agent_title = status.title
               row.state, row.updated, row.progress = status.state, status.updated_at, status.progress
               row.app = status.effective_app or status.app
-              row.message = status.msg or status.title
+              row.message = status.msg
             end
           end
           table.insert(rows, row)

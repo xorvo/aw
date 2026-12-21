@@ -134,7 +134,7 @@ impl Item {
         Self {
             id: row.id.clone(),
             name: clean(&row.name()),
-            program: clean(program),
+            program: clean(if program == "antigravity" { "agy" } else { program }),
             preview: String::new(),
             status: status.into(),
             detail,

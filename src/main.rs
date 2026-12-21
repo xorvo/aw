@@ -4,6 +4,7 @@ mod dash;
 mod git;
 mod hook;
 mod install;
+mod instructions;
 mod manifest;
 mod paths;
 mod output;
@@ -29,6 +30,9 @@ fn main() -> Result<()> {
     }
     match cli.command {
         Cmd::Backend { .. } => unreachable!(),
+        Cmd::Context => instructions::run(None, true),
+        Cmd::Instructions { action } => instructions::run(action, false),
+        Cmd::Doctor => install::doctor(),
         Cmd::Output(args) => output::run(args),
         Cmd::Layout { action } => rex::layout::configure(&action),
         Cmd::RexPanel { panel } => rex::layout::panel(&panel),

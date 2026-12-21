@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod names;
 mod repos;
 mod resume;
 pub(crate) use resume::restored_panel;
@@ -34,7 +35,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: false,
-            outputs: false,
+            outputs: true,
             sidebar_percent: 20,
             bottom_percent: 16,
         }
@@ -57,10 +58,6 @@ pub fn enabled() -> bool {
     crate::mux::use_rex() && settings().is_ok_and(|s| s.enabled)
 }
 
-pub(crate) fn outputs_enabled() -> bool {
-    settings().is_ok_and(|s| s.enabled && s.outputs)
-}
-
 pub fn configure(action: &str) -> Result<()> {
     let mut s = settings()?;
     if action != "status" {
@@ -77,7 +74,7 @@ pub fn configure(action: &str) -> Result<()> {
         let path = config_path()?;
         fs::create_dir_all(path.parent().unwrap())?;
         atomic(&path, serde_yaml::to_string(&s)?.as_bytes())?;
-        if s.enabled {
+        if s.enabled || (crate::mux::use_rex() && dash::state_root()?.join("names.json").exists()) {
             refresh()?;
         }
     }
@@ -270,18 +267,24 @@ fn refresh() -> Result<()> {
     let guard = lock(&dir.join("layout-sync.lock"))?;
     guard.lock()?;
     let s = settings()?;
-    if !s.enabled {
+    if !s.enabled && !dir.join("names.json").exists() {
         return Ok(());
     }
     let paths = Paths::from_env()?;
     let mut sessions = super::sessions()?;
     sessions.retain(|session| managed(session, &paths));
     let mut rows = super::rows(&sessions, true)?;
+    if !s.enabled {
+        return names::sync(&dir, &mut rows, false);
+    }
     if reconcile(&rows, &s)? {
         std::thread::sleep(Duration::from_millis(250));
         let updated = super::rows(&sessions, true)?;
         size_new_panels(&rows, &updated, &s);
         rows = updated;
+    }
+    if let Err(err) = names::sync(&dir, &mut rows, true) {
+        eprintln!("aw: could not sync Rex labels: {err:#}");
     }
     // Hook payloads remain in their existing private state files. No terminal
     // output is captured. Avoid rewriting the cache on idle ticks.

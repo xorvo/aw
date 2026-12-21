@@ -4,7 +4,7 @@
 // Pi's loader expects a default-exported factory function and runs `.ts`
 // directly via jiti — no compile step.
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 
 type AwEvent = "session_start" | "agent_start" | "agent_end" | "input";
 
@@ -33,6 +33,19 @@ type PiApi = {
 };
 
 export default function (pi: PiApi): void {
+  pi.on("before_agent_start", async (event, ctx) => {
+    // Append to Pi's prompt for this turn only. Bound the wait even if
+    // the terminal server is unavailable.
+    const session_id = ctx?.sessionManager?.getSessionFile?.() ?? ctx?.sessionManager?.getSessionId?.();
+    if (!session_id || !event?.systemPrompt) return;
+    const text = await new Promise<string>((resolve) => {
+      const child = execFile("aw", ["hook", "--agent", "pi", "--event", "before_agent_start"],
+        { timeout: 2000 }, (err, out) => resolve(err ? "" : out.trim()));
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(JSON.stringify({ session_id, cwd: ctx.cwd ?? process.cwd() }));
+    });
+    if (text) return { systemPrompt: event.systemPrompt + "\n\n" + text };
+  });
   pi.on("session_start", (_, ctx) => fire("session_start", ctx));
   pi.on("agent_start", (_, ctx) => fire("agent_start", ctx));
   pi.on("agent_end", (_, ctx) => fire("agent_end", ctx));

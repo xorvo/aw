@@ -1,6 +1,6 @@
 [package]
 name = "aw"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 description = "Manage isolated workspaces for AI agents, with a Rex or tmux dashboard for live state."
 license = "MIT"

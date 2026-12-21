@@ -159,6 +159,12 @@ fn rex_shortcuts_are_reversible() {
 fn layout_is_opt_in_and_runs_on_future_workspace_opens() {
     let env = fixture();
     assert!(inside(&env, &["layout"]).contains("layout off"));
+    let config = env.install_dir.join("rex-layout.yaml");
+    assert!(inside(&env, &["layout"]).ends_with("outputs\n"));
+    fs::write(&config, "enabled: true\n").unwrap();
+    assert!(inside(&env, &["layout"]).ends_with("outputs\n"));
+    fs::write(&config, "enabled: false\noutputs: false\n").unwrap();
+    assert!(inside(&env, &["layout"]).ends_with("repos\n"));
     assert!(inside(&env, &["layout", "on"]).contains("layout on"));
     assert!(inside(&env, &["_shell-start", "demo"]).is_empty());
     let snapshot = env.state_dir.join("rex/layout.json");
@@ -330,6 +336,31 @@ fn new_hook_preserves_the_repository_and_clears_already_resumed_threads() {
         "/tmp/repo"
     );
     assert!(inside(&env, &["resurrect", "--dry-run"]).contains("Nothing to resurrect"));
+}
+
+#[test]
+fn shared_server_never_stamps_another_workspace() {
+    use std::io::Write;
+    let env = fixture();
+    fs::write(env.home.join("live"), "").unwrap();
+    let other = env.workspaces_dir.join("other");
+    fs::create_dir_all(other.join(".agent-workspace")).unwrap();
+    fs::write(other.join(".agent-workspace/name"), "other").unwrap();
+    let mut child = Command::new(aw_bin())
+        .env_clear().envs(sandbox_env(&env))
+        .env("PATH", format!("{}:/bin:/usr/bin", env.fake_bin.display()))
+        .env("REX_BLOCK", "block:b")
+        .args(["hook", "--agent", "codex", "--event", "UserPromptSubmit"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn().unwrap();
+    write!(child.stdin.take().unwrap(), "{}", serde_json::json!({"session_id":"correct","cwd":other})).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let body = String::from_utf8(out.stdout).unwrap();
+    assert!(body.contains("--session correct"));
+    assert!(!body.contains("--pane") && !body.contains("aw notify"));
+    assert!(!env.state_dir.join("rex/panes/block:b.json").exists());
 }
 
 #[test]

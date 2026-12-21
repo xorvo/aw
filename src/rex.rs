@@ -203,6 +203,8 @@ struct Extra {
     state: String,
     updated: String,
     app: String,
+    agent_title: String,
+    other: bool,
     message: String,
     progress: Option<u8>,
 }
@@ -234,21 +236,43 @@ impl Row {
             .find(|s| {
                 matches!(
                     *s,
-                    "codex" | "claude" | "pi" | "opencode" | "kimi" | "gemini" | "copilot"
+                    "codex" | "claude" | "pi" | "opencode" | "kimi" | "gemini" | "copilot" | "agy" | "antigravity"
                 )
             })
             .unwrap_or("")
+    }
+    fn conversation(&self) -> Option<String> {
+        if self.agent().is_empty() {
+            return None;
+        }
+        let native = self.extra.agent_title.trim();
+        let raw = if native.is_empty() {
+            let osc = self.title.split(" | ").next()?.trim();
+            if osc.contains('@') || osc.starts_with(['/', '~']) {
+                return None;
+            }
+            osc.trim_start_matches(|c: char| ('\u{2800}'..='\u{28ff}').contains(&c) || "✳✻✽✶✢✦".contains(c))
+        } else {
+            native
+        };
+        let text: String = raw.chars().filter(|c| !c.is_control()
+            && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+            .take(96).collect();
+        let text = text.trim();
+        match text.to_ascii_lowercase().as_str() {
+            "" | "shell" | SIDEBAR | POPUP | layout::SIDE | layout::BOTTOM | "codex"
+            | "claude" | "claude code" | "pi" | "opencode" | "kimi" | "gemini" | "copilot"
+            | "agy" | "antigravity" => None,
+            _ => Some(text.to_owned()),
+        }
     }
     fn name(&self) -> String {
         let tab = self.tab.trim();
         if !self.label.is_empty() && self.label != "shell" {
             return self.label.clone();
         }
-        if !self.agent().is_empty() && !self.title.trim().is_empty() {
-            let title = self.title.split(" | ").next().unwrap_or_default().trim();
-            if !title.is_empty() && !title.contains("@") {
-                return title.to_owned();
-            }
+        if let Some(title) = self.conversation() {
+            return title;
         }
         if !tab.is_empty() && !tab.starts_with("Window ") {
             return tab.to_owned();

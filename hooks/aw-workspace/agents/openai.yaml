@@ -1,0 +1,4 @@
+interface:
+  display_name: "AW Workspace"
+  short_description: "Find AW guidance and register completed deliverables"
+  default_prompt: "Use $aw-workspace to show my workspace guidance and outputs."

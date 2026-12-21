@@ -23,47 +23,59 @@ pub(crate) fn hook(
     // Only Antigravity needs its instructions at startup.
     if !matches!(
         (agent, event),
-        ("antigravity", "SessionStart" | "Stop")
-            | ("claude" | "codex", "UserPromptSubmit" | "Stop")
-    ) || !crate::rex::layout::outputs_enabled()
-        || !token(session)
+        ("antigravity", "SessionStart" | "PreInvocation" | "Stop")
+            | ("pi", "before_agent_start")
+            | (
+                "claude" | "codex" | "opencode" | "kimi",
+                "UserPromptSubmit" | "Stop"
+            )
+    ) || !crate::instructions::enabled()
+        || !(token(session)
+            || (agent == "pi"
+                && session.len() <= 4096
+                && Path::new(session).is_absolute()
+                && !session.chars().any(char::is_control)))
     {
         return;
     }
-    let Some(cwd) = payload["cwd"]
+    let explicit = payload["cwd"]
         .as_str()
         .filter(|s| !s.is_empty())
-        .or_else(|| payload["workspacePaths"][0].as_str())
-        .map(PathBuf::from)
-        .or_else(|| env::current_dir().ok())
-    else {
-        return;
+        .or_else(|| payload["workspacePaths"][0].as_str());
+    let store = if let Some(path) = explicit {
+        Store::find(Path::new(path))
+    } else {
+        Store::workspace(workspace).or_else(|_| Store::find(&env::current_dir()?))
     };
-    let Ok(store) = Store::workspace(workspace).or_else(|_| Store::find(&cwd)) else {
-        return;
+    let Ok(store) = store else { return };
+    // A long-lived agent server can inherit another workspace's terminal.
+    let pane = if !workspace.is_empty() && store.root.file_name() != Some(workspace.as_ref()) {
+        ""
+    } else {
+        pane
     };
     if event != "Stop" {
-        let pane_arg = if pane.starts_with("block:") && token(pane) {
-            format!(" --pane {pane}")
-        } else {
-            String::new()
-        };
-        let mut text = format!(
-            "For finished deliverables in this aw workspace, run `aw output add --agent {agent} --session {session}{pane_arg} --title 'Short title' TARGET` before replying. \
-             TARGET is an existing file, directory or stable HTTP(S) URL (PR, Notion page, Jira issue, preview, media, etc.). \
-             For a local branch use --kind branch --repo /path/to/repo and the branch name as TARGET. \
-             Only publish intentional results of this task. Skip credentials, signed URLs, incidental references and scratch files. \
-             Never create or send anything externally for this. Skip when there is no deliverable. Registration is best effort."
-        );
-        if !pane_arg.is_empty() && crate::dash::notify::matches_sender(pane, session, &cwd) {
-            text.push_str(&format!(" If the user asks for a notification that jumps back to this conversation, use `aw notify --session {session}{pane_arg} 'Message'`. Add --attention for requests that need a response."));
-        }
+        let text = crate::instructions::render(&store.root, agent, session, pane);
         if agent == "antigravity" {
+            // Antigravity retains injected steps on resume. Cache only a
+            // fingerprint, so a changed pane or instruction refreshes it.
+            let dir = store.dir.join("instructions");
+            let key = payload["conversationId"].as_str().unwrap_or(session);
+            let path = dir.join(digest(key));
+            let hash = digest(&text);
+            if event == "PreInvocation" && fs::read_to_string(&path).ok().as_ref() == Some(&hash) {
+                return;
+            }
+            if fs::create_dir_all(&dir).is_ok() {
+                let _ = fs::write(path, hash);
+            }
             println!(
                 "{}",
                 json!({"injectSteps":[{"systemMessage":{"systemMessage":text}}]})
             );
-        } else if matches!(agent, "codex" | "claude") {
+        } else if agent == "pi" {
+            println!("{text}");
+        } else {
             println!(
                 "{}",
                 json!({"hookSpecificOutput":{"hookEventName":event,"additionalContext":text}})
@@ -71,6 +83,10 @@ pub(crate) fn hook(
         }
         return;
     }
+    let cwd = explicit
+        .map(PathBuf::from)
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_else(|| store.root.clone());
     let message = payload["last_assistant_message"]
         .as_str()
         .unwrap_or_default();

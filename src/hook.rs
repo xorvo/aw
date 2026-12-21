@@ -88,8 +88,8 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
     }
 
     // Keep the last-seen conversation id across events that omit it.
-    if let Some(id) = session_id_from_stdin {
-        state.session_id = id;
+    if let Some(id) = &session_id_from_stdin {
+        state.session_id.clone_from(id);
     }
 
     // Resolve env-derived fields. These come "for free" from the env that
@@ -117,6 +117,19 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
             state.cwd = cwd.to_owned();
         }
         let (session, window) = crate::rex::location(&pane_id).unwrap_or_default();
+        // A shared agent server can inherit a different workspace's Rex
+        // block. Never overwrite that pane's activity or recovery record.
+        if let Some(cwd) = stdin_payload["cwd"].as_str().or_else(||stdin_payload["workspacePaths"][0].as_str()) {
+            let meta = crate::paths::Paths::from_env().ok()
+                .and_then(|p| crate::workspace::meta::WorkspaceMeta::containing(&p, std::path::Path::new(cwd)));
+            if let Some((_, meta)) = meta {
+                if session != format!("aw-{}", meta.name) {
+                    crate::output::hook(agent_name, event, &stdin_payload, "", &meta.name,
+                        session_id_from_stdin.as_deref().unwrap_or(""));
+                    return Ok(());
+                }
+            }
+        }
         if !session.is_empty() {
             state.workspace = session.strip_prefix("aw-").unwrap_or(&state.workspace).to_owned();
             state.session = session;
@@ -185,6 +198,7 @@ fn forget_previous_agent(state: &mut PaneState) {
 
 fn map_event(agent: &str, event: &str) -> Option<Status> {
     match (agent, event) {
+        ("antigravity", "PreInvocation") => Some(Status::Working),
         ("antigravity", "SessionStart" | "Stop") => Some(Status::Idle),
         // Fires on startup, resume and `/clear` — the moments the conversation
         // id can change — with Claude waiting for input. (Also on compaction,
@@ -201,7 +215,7 @@ fn map_event(agent: &str, event: &str) -> Option<Status> {
         ("codex", "Stop") => Some(Status::Idle),
 
         ("pi", "session_start") => Some(Status::Idle),
-        ("pi", "agent_start") => Some(Status::Working),
+        ("pi", "agent_start" | "before_agent_start") => Some(Status::Working),
         ("pi", "input") => Some(Status::Working),
         ("pi", "agent_end") => Some(Status::Idle),
 

@@ -292,7 +292,8 @@ pub fn belongs(item: &Item, pane: &str, identity: Option<&(String, String)>) -> 
 
 pub fn run(args: Args) -> Result<()> {
     let cwd = env::current_dir()?;
-    let pane = args
+    let implicit_pane = args.pane.is_none();
+    let mut pane = args
         .pane
         .or_else(crate::rex::current_pane)
         .unwrap_or_default();
@@ -306,6 +307,16 @@ pub fn run(args: Args) -> Result<()> {
             })
             .context("run inside an aw workspace or pass --root")?
     };
+    if implicit_pane && !pane.is_empty() {
+        if let Some(state) = pane_state_path(&pane).ok().and_then(|p| PaneState::read(&p).ok()) {
+            let expected = args.session.clone().or_else(||env::var("CODEX_THREAD_ID").ok());
+            if (!state.workspace.is_empty() && store.root.file_name() != Some(state.workspace.as_ref()))
+                || expected.is_some_and(|id| id != state.session_id)
+            {
+                pane.clear();
+            }
+        }
+    }
     let mut identity = pane_session(&pane);
     if let Some(id) = args.session {
         identity = Some((args.agent.clone().unwrap_or_default(), id));

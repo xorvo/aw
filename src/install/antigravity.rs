@@ -14,13 +14,16 @@ pub fn install() -> Result<()> {
     };
     let table = config.as_object_mut().context("expected a hooks object")?;
     let mut hooks = json!({});
-    for event in ["SessionStart", "Stop"] {
+    for event in ["SessionStart", "PreInvocation", "Stop"] {
         let command = command("antigravity", event)?;
         hooks[event] = json!([{"type":"command","command":command}]);
     }
     if let Some(old) = table.get("aw-outputs") {
         let mut normalized = old.clone();
-        for event in ["SessionStart", "Stop"] {
+        if normalized.is_object() && normalized.get("PreInvocation").is_none() {
+            normalized["PreInvocation"] = hooks["PreInvocation"].clone();
+        }
+        for event in ["SessionStart", "PreInvocation", "Stop"] {
             if managed(&normalized[event][0]["command"], "antigravity", event) {
                 normalized[event][0]["command"] = hooks[event][0]["command"].clone();
             }

@@ -13,6 +13,7 @@ mod rex;
 mod self_update;
 mod shell;
 mod workspace;
+mod worker;
 
 use anyhow::Result;
 use clap::Parser;
@@ -24,12 +25,15 @@ fn main() -> Result<()> {
         return mux::configure(name.as_deref());
     }
     match &cli.command {
-        Cmd::Migrate { .. } | Cmd::Notify(_) | Cmd::Focus { session: Some(_), .. } => mux::select_rex(),
+        Cmd::Worker(_) | Cmd::WorkerRunner { .. } | Cmd::WorkerReturn { .. } | Cmd::Migrate { .. } | Cmd::Notify(_) | Cmd::Focus { session: Some(_), .. } => mux::select_rex(),
         Cmd::Hook { .. } => mux::select_hook(),
         _ => mux::select()?,
     }
     match cli.command {
         Cmd::Backend { .. } => unreachable!(),
+        Cmd::Worker(args) => worker::run(args),
+        Cmd::WorkerRunner { id } => worker::runner(&id),
+        Cmd::WorkerReturn { block } => worker::collapse(&block),
         Cmd::Context => instructions::run(None, true),
         Cmd::Instructions { action } => instructions::run(action, false),
         Cmd::Doctor => install::doctor(),

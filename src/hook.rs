@@ -37,6 +37,17 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
     let prompt_from_stdin = extract_prompt(&stdin_payload);
     let session_id_from_stdin = extract_session_id(&stdin_payload);
 
+    // Even if a shell restores a Rex variable, a worker must never write
+    // the parent pane's dashboard state or recovery manifest.
+    if std::env::var_os("AW_WORKER_ID").is_some() {
+        if let Ok(Some(w)) = crate::worker::current() {
+            let _ = crate::worker::activity(matches!(status, Status::Waiting));
+            crate::output::hook(agent_name, event, &stdin_payload, "",
+                w.root.file_name().and_then(|n|n.to_str()).unwrap_or_default(),
+                session_id_from_stdin.as_deref().unwrap_or(""));
+        }
+        return Ok(());
+    }
     let Some(pane_id) = mux::current_pane() else {
         // Desktop clients may have a workspace and a conversation but no PTY.
         crate::output::hook(

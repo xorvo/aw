@@ -19,6 +19,12 @@ pub enum Cmd {
         #[arg(value_parser = ["auto", "tmux", "rex"])]
         name: Option<String>,
     },
+    /// Run background jobs and inspect their output
+    Worker(crate::worker::Args),
+    #[command(name = "_worker-runner", hide = true)]
+    WorkerRunner { id: String },
+    #[command(name = "_worker-return", hide = true)]
+    WorkerReturn { block: String },
     /// Show this workspace and the available conversation identity
     Context,
     /// Preview or edit the guidance agents receive in this workspace

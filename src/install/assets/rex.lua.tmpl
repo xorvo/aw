@@ -33,6 +33,15 @@ do
       return true
     end)
   end
+  rex.bind("ctrl+b>escape", function(ctx)
+    if not ctx.block_id then return false end
+    local r, err = rex.exec({aw, "_worker-return", ctx.block_id}, {
+      env = {AW_BACKEND = "rex"}, timeout = 10,
+    })
+    if not r then error(err) end
+    if not r.ok then error(r.stderr) end
+    return true
+  end)
   popup("a", "dash")
   popup("/", "dash", "--filter")
   dash("shift+n", "next-ready")

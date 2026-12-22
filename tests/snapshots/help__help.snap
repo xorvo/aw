@@ -8,6 +8,7 @@ Usage: aw <COMMAND>
 
 Commands:
   backend       Show or set the default session backend (AW_BACKEND overrides this)
+  worker        Run background jobs and inspect their output
   context       Show this workspace and the available conversation identity
   instructions  Preview or edit the guidance agents receive in this workspace
   doctor        Check agent integration files and available commands

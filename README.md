@@ -182,6 +182,58 @@ A shared server can have a conversation ID without a verified pane.
 In that case use workspace view to find the output. AW omits the
 notification shortcut when the pane cannot be matched to the workspace.
 
+### Background workers
+
+Keep delegated CLI jobs out of the tab bar. From a managed workspace,
+run a batch command or give it a detached Rex terminal for later input.
+
+```sh
+id=$(aw worker run --title "Unit tests" -- cargo test)
+aw worker list --json
+aw worker peek "$id" --lines 20
+aw worker wait "$id"          # returns the command's exit code
+aw worker dismiss "$id"       # removes a finished record and its saved log
+
+id=$(aw worker run --interactive --title "Review changes" -- claude)
+aw worker attach "$id"        # optional, use --anchor BLOCK for a specific pane
+aw worker detach "$id"        # can also be run from another work pane
+aw worker stop "$id"          # explicitly end the command
+```
+
+Batch workers run without stdin or a terminal. Interactive workers require
+a running Rex workspace session. They start as detached blocks and never
+need a new tab. Install the shortcut with `aw install rex-bindings` and
+`rex config reload`. To reload already running panels, run `aw layout off`,
+wait for the panels to close, then run `aw layout on`.
+
+| In Activity | Action |
+| --- | --- |
+| **Tab** on a parent or **Enter** on a worker group | Expand or collapse its workers |
+| **↑/↓** then **Enter** on a worker | Preview recent terminal text or the batch log |
+| **z**, **↑/↓**, **Esc** | Toggle a larger preview, scroll, return to the list |
+| **Enter** in a live interactive preview | Focus the terminal and zoom it |
+| **Ctrl+B**, then **Esc** in the terminal | Hide the worker and return to the work pane |
+| **x** on a completed worker | Dismiss it and delete the saved log |
+
+AW groups jobs by parent conversation when it can verify the association.
+Otherwise Activity shows a workspace group. Agent instructions supply
+`--parent-agent` and `--parent-session`. Worker hook events stay separate
+from the parent's state. Results registered through `aw output add` carry
+the worker ID and the known parent's identity, without a separate banner.
+
+Workers drop inherited Rex routing and agent thread variables. Agent
+instructions direct delegated commands through `aw worker run`. AW cannot
+intercept arbitrary subprocesses, a provider's internal agents, or commands
+that target Rex directly. Workers run with the user's normal permissions.
+
+AW stores a private record and up to 128 KiB of recent output per worker
+under `$AW_STATE_DIR/workers` (default `~/.cache/aw/workers`). Logs can
+contain sensitive output. Live interactive previews read Rex scrollback on
+demand. Activity refreshes and worker management commands collect completed
+terminals and expire successful jobs after 30 minutes. The 20 most recent
+failures and stopped jobs per workspace remain until dismissed. AW never
+resurrects a worker as a regular workspace tab.
+
 ### Agent outputs in Rex
 
 See the [quick reference](docs/outputs.html) for shortcuts and examples.

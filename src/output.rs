@@ -82,6 +82,8 @@ pub(crate) struct Item {
     pub agent: String,
     pub pane: String,
     pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
     #[serde(default)]
     revision: String,
 }
@@ -142,6 +144,15 @@ impl Store {
         Ok(value)
     }
     fn publish(&self, mut item: Item) -> Result<(Item, bool)> {
+        if let Some(w) = crate::worker::current()? {
+            ensure!(self.root == w.root, "worker belongs to a different workspace");
+            item.worker = Some(w.id);
+            item.pane = w.parent_pane;
+            if !w.parent_session.is_empty() {
+                item.agent = w.parent_agent;
+                item.session = w.parent_session;
+            }
+        }
         ensure!(
             [&item.agent, &item.session, &item.pane, &item.target]
                 .iter()
@@ -169,6 +180,7 @@ impl Store {
                 if old.title == item.title
                     && old.kind == item.kind
                     && old.pane == item.pane
+                    && old.worker == item.worker
                     && old.revision == item.revision
                 {
                     return Ok(false);
@@ -189,7 +201,7 @@ impl Store {
         destination.open()
     }
     fn notify(&self, item: &Item, inbox_only: bool) {
-        if env::var("AW_OUTPUT_NOTIFY").as_deref() == Ok("0")
+        if item.worker.is_some() || env::var("AW_OUTPUT_NOTIFY").as_deref() == Ok("0")
             || env::var("AW_DASH_NOTIFY").as_deref() == Ok("0")
         {
             return;

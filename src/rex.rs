@@ -21,7 +21,7 @@ fn binary() -> PathBuf {
         .unwrap_or_else(|| "rex".into())
 }
 
-fn run(args: &[&str]) -> Result<String> {
+pub(crate) fn run(args: &[&str]) -> Result<String> {
     let out = Command::new(binary())
         .args(args)
         .output()
@@ -47,7 +47,7 @@ fn terminal(options: &[&str], workspace: Option<(&str, &str)>, command: &[&str])
     query(&args)
 }
 
-fn terminal_env(workspace: Option<(&str, &str)>) -> Vec<String> {
+pub(crate) fn terminal_env(workspace: Option<(&str, &str)>) -> Vec<String> {
     let mut vars = vec![
         "/usr/bin/env".to_owned(),
         "-u".into(),
@@ -78,7 +78,7 @@ fn terminal_env(workspace: Option<(&str, &str)>) -> Vec<String> {
     vars
 }
 
-fn query(args: &[&str]) -> Result<Value> {
+pub(crate) fn query(args: &[&str]) -> Result<Value> {
     serde_json::from_str(&run(args)?).with_context(|| format!("invalid JSON from rex {}", args[0]))
 }
 
@@ -323,7 +323,10 @@ fn rows(sessions: &[Session], managed_only: bool) -> Result<Vec<Row>> {
         rows.iter().all(|row| valid_block(&row.id)),
         "invalid Rex block id"
     );
-    Ok(rows)
+    // An interactive worker can be temporarily placed for input. Keep it
+    // out of layout, naming, dashboard, snapshots and recovery throughout.
+    let workers = crate::worker::blocks()?;
+    Ok(rows.into_iter().filter(|r| !workers.contains(&r.id)).collect())
 }
 
 /// A restarted server can leave Codex at a shell prompt. Require a

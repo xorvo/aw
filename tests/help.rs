@@ -28,7 +28,7 @@ fn help_dash_h() {
 fn help_mentions_all_public_subcommands() {
     let (_, help) = run_help("--help");
     for cmd in [
-        "context", "instructions", "doctor", "backend", "layout", "output", "focus", "init", "create", "list", "start", "delete", "config", "edit-config",
+        "worker", "context", "instructions", "doctor", "backend", "layout", "output", "focus", "init", "create", "list", "start", "delete", "config", "edit-config",
         "edit-base", "sync", "reset", "open-home", "migrate", "resurrect", "snapshot",
         "switch", "dash", "hook", "shell-init", "completions", "install",
         "self",

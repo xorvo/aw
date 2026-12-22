@@ -220,7 +220,9 @@ impl Outputs {
                     .wrap(ratatui::widgets::Wrap { trim: true }),
                 Rect::new(2, y + 1, width, if step == 5 { 2 } else { 1 }),
             );
-            let detail = if self.all {
+            let detail = if let Some(worker) = &p.worker {
+                format!("{} · worker {}",p.agent,worker)
+            } else if self.all {
                 format!(
                     "{} · {}",
                     p.agent,

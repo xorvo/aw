@@ -1,6 +1,7 @@
 //! Two projections of the same Rex sessions, with stable selection by ID.
 mod outputs;
 mod repo_view;
+mod workers;
 use super::Row;
 use crate::dash::{
     render::{humanize_age, shown_label},
@@ -134,13 +135,17 @@ impl Item {
         Self {
             id: row.id.clone(),
             name: clean(&row.name()),
-            program: clean(if program == "antigravity" { "agy" } else { program }),
+            program: clean(if program == "antigravity" {
+                "agy"
+            } else {
+                program
+            }),
             preview: String::new(),
             status: status.into(),
             detail,
             updated,
             current: row.window == win,
-            number: row.extra.index,
+            number: row.extra.index.max(1),
             percent,
         }
     }
@@ -208,6 +213,7 @@ pub(super) struct App {
     notice: Option<(Instant, String)>,
     pub offline: bool,
     tick: usize,
+    workers: workers::View,
 }
 impl App {
     pub fn new(side: bool) -> Self {
@@ -225,6 +231,7 @@ impl App {
             notice: None,
             offline: false,
             tick: 0,
+            workers: Default::default(),
         }
     }
 
@@ -303,6 +310,7 @@ impl App {
                     .record(state::now_epoch(), item.color());
                 self.items.push(item);
             }
+            self.workers.update(&mut self.items, me, &self.workspace);
             self.history
                 .retain(|id, _| self.items.iter().any(|i| i.id == *id));
         }
@@ -318,6 +326,9 @@ impl App {
     }
 
     fn jump(&mut self, back: bool) {
+        if !back && self.worker_key(KeyCode::Enter) {
+            return;
+        }
         let Some(item) = self.items.get(self.cursor) else {
             return;
         };
@@ -373,6 +384,16 @@ impl App {
         let n = self.items.len();
         if n == 0 {
             let _ = event::read()?;
+            return Ok(());
+        }
+        if self.workers.peek.is_some() {
+            let key = match event::read()? {
+                Event::Key(k) if k.kind != KeyEventKind::Release => k.code,
+                Event::Mouse(m) if m.kind == MouseEventKind::ScrollUp => KeyCode::Up,
+                Event::Mouse(m) if m.kind == MouseEventKind::ScrollDown => KeyCode::Down,
+                _ => return Ok(()),
+            };
+            self.worker_key(key);
             return Ok(());
         }
         let height = term.size()?.height;
@@ -431,6 +452,9 @@ impl App {
             return Ok(());
         }
         self.focus = true;
+        if key != KeyCode::Enter && self.worker_key(key) {
+            return Ok(());
+        }
         match key {
             KeyCode::Down | KeyCode::Char('j') => self.cursor = (self.cursor + 1) % n,
             KeyCode::Up | KeyCode::Char('k') => self.cursor = (self.cursor + n - 1) % n,
@@ -462,6 +486,9 @@ impl App {
             self.repos.draw(f, &self.workspace, self.offline);
             return;
         }
+        if self.workers.draw(f, w, h) {
+            return;
+        }
         let (top, footer, step) = self.geometry(h);
         let muted = Style::default().fg(DIM);
         let accent = bold(ACCENT);
@@ -470,14 +497,50 @@ impl App {
         let title = if self.side {
             format!(" WORKSPACES  {n}")
         } else {
-            format!(" {}   /   {} ", self.workspace, plural(n, "session"))
+            format!(
+                " {}   /   {} ",
+                self.workspace,
+                plural(
+                    self.items.iter().filter(|i| i.number > 0).count(),
+                    "session"
+                )
+            )
         };
         if top > 0 {
             text(f, 0, 0, w, &title, accent);
         }
-        if top > 0 && !self.side && w >= 76 {
-            let busy = self.items.iter().filter(|r| r.color() == BUSY).count();
-            let wait = self.items.iter().filter(|r| r.color() == ALERT).count();
+        if top > 0 && !self.side && !self.workers.jobs.is_empty() && footer == 0 && w >= 76 {
+            text(
+                f,
+                w - 39,
+                0,
+                39,
+                " Tab workers  ↵ peek  z zoom  x dismiss",
+                muted,
+            );
+        } else if top > 0 && !self.side && w >= 76 {
+            let busy = self
+                .items
+                .iter()
+                .filter(|r| r.number > 0 && r.color() == BUSY)
+                .count()
+                + self
+                    .workers
+                    .jobs
+                    .iter()
+                    .filter(|w| w.status == "working")
+                    .count();
+            let wait = self
+                .items
+                .iter()
+                .filter(|r| r.number > 0 && r.color() == ALERT)
+                .count()
+                + self
+                    .workers
+                    .jobs
+                    .iter()
+                    .filter(|w| w.status == "waiting")
+                    .count();
             let summary = format!("{busy} working   {wait} waiting ");
             text(
                 f,
@@ -572,7 +635,7 @@ impl App {
             } else {
                 let c = &columns;
                 text(f, 4, y, c.name - 5, &p.name, name_style);
-                if c.tab {
+                if c.tab && p.number > 0 {
                     text(f, c.name, y, 6, &format!("#{}", p.number), muted);
                 }
                 if c.tool {
@@ -623,6 +686,11 @@ impl App {
             (" ↑↓  ↵  Tab repos", DIM)
         } else if self.side {
             (" ↑↓ move  ↵ open  Tab repos", DIM)
+        } else if !self.workers.jobs.is_empty() {
+            (
+                " ↑↓ move   Tab workers   ↵ peek   x dismiss   esc back",
+                DIM,
+            )
         } else {
             (" ↑↓ move   ↵ focus   1–9 jump   esc back", DIM)
         };
@@ -787,6 +855,48 @@ mod tests {
                 render(&mut side, w, h);
                 render(&mut bottom, w, h);
             }
+        }
+    }
+
+    #[test]
+    fn workspace_workers_expand_without_double_counting_or_creating_sessions() {
+        let mut panel = App::new(false);
+        panel.items.push(Item {
+            id: "block:primary".into(),
+            name: "Main".into(),
+            number: 1,
+            status: "idle".into(),
+            ..Default::default()
+        });
+        panel.workers.jobs.push(crate::worker::Worker {
+            id: "firstexample".into(),
+            root: "/tmp".into(),
+            title: "Review token cache".into(),
+            program: "agy".into(),
+            started: state::now_epoch(),
+            finished: None,
+            code: None,
+            status: "waiting".into(),
+            parent_agent: String::new(),
+            parent_session: String::new(),
+            parent_pane: String::new(),
+            sid: "session:a".into(),
+            block: "block:w".into(),
+        });
+        panel.workers.group_rows(&mut panel.items);
+        let collapsed = render(&mut panel, 120, 9);
+        assert!(collapsed.contains("1 session") && collapsed.contains("1 waiting"));
+        assert!(!collapsed.contains("Review token cache"));
+        assert!(panel.worker_key(KeyCode::Tab));
+        let expanded = render(&mut panel, 120, 9);
+        assert!(expanded.contains("Review token cache") && expanded.contains("1 waiting"));
+        assert!(!expanded.contains("2 waiting"));
+        panel.cursor = 2;
+        assert!(panel.worker_key(KeyCode::Tab));
+        assert_eq!(panel.items.len(), 2);
+        assert!(panel.cursor < panel.items.len());
+        for width in [8, 40, 80] {
+            render(&mut panel, width, 3);
         }
     }
 

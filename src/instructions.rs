@@ -125,6 +125,19 @@ pub fn render(root: &Path, agent: &str, session: &str, pane: &str) -> String {
          Skip credentials, signed URLs, citations, scratch files and tasks without deliverables. \
          Registration is best effort. Never create or send anything externally for this.",
          root.display());
+    let parent = if agent.is_empty() || session.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " --parent-agent {} --parent-session {}",
+            sh_quote(agent),
+            sh_quote(session)
+        )
+    };
+    text.push_str(&format!("\nFor delegated CLI jobs use `aw worker run{parent} --title 'Task' -- COMMAND ...` (add --interactive before --title for terminal input). Track with `aw worker list`, `aw worker peek ID` and `aw worker wait ID`. Keep workers in the background. Never open Rex tabs, splits or windows for them unless explicitly requested."));
+    if env::var_os("AW_WORKER_ID").is_some() {
+        text.push_str(" You are a background worker. Leave Rex layout and focus to the user.");
+    }
     if bound && crate::dash::notify::matches_sender(pane, session, root) {
         text.push_str(&format!(" For requested Cheers notifications linked to this session use `aw notify --session {} --pane {pane} 'Message'`. Add --attention when a response is needed.",sh_quote(session)));
     }

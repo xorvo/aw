@@ -255,6 +255,7 @@ pub(super) fn resolve(
         agent: String::new(),
         pane: String::new(),
         at: now_epoch(),
+        worker: None,
         revision,
     })
 }

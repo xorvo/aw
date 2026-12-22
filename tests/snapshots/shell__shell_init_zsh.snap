@@ -55,7 +55,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
-    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'context:Show workspace identity' 'instructions:Show or edit AW guidance' 'doctor:Check agent integrations' 'output:Publish or open a deliverable' 'focus:Focus a pane'
+    'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'worker:Manage background jobs' 'context:Show workspace identity' 'instructions:Show or edit AW guidance' 'doctor:Check agent integrations' 'output:Publish or open a deliverable' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
     'list:List all workspaces' 'ls:List all workspaces'
@@ -79,6 +79,7 @@ _aw() {
   fi
   case ${words[2]} in
     (backend) _values backend rex tmux auto ;;
+    (worker) _values worker run list peek attach detach wait stop dismiss ;;
     (layout) _values layout on off status outputs repos ;;
     (start|enter|open|delete|rm)
       __aw_workspaces ;;

@@ -147,6 +147,7 @@ fn rex_shortcuts_are_reversible() {
     assert_eq!(lua.matches(">>> aw rex bindings").count(), 1);
     assert_eq!(lua.matches("resume.trust.aw_panels").count(), 1);
     assert!(lua.contains(r#"{ aw, "_rex-panel", { "aw-workspaces", "aw-activity" } }"#));
+    assert!(lua.contains("ctrl+b>escape") && lua.contains("_worker-return"));
     assert!(lua.contains("aw-popup") && !lua.contains("@AW@"));
     assert!(lua.contains(r#"popup("a", "dash")"#));
     assert!(lua.contains(r#"popup("/", "dash", "--filter")"#));

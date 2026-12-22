@@ -270,6 +270,7 @@ fn refresh() -> Result<()> {
     if !s.enabled && !dir.join("names.json").exists() {
         return Ok(());
     }
+    let _ = crate::worker::refresh();
     let paths = Paths::from_env()?;
     let mut sessions = super::sessions()?;
     sessions.retain(|session| managed(session, &paths));

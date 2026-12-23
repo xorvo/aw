@@ -31,6 +31,7 @@ fn bold(c: Color) -> Style {
     Style::default().fg(c).add_modifier(Modifier::BOLD)
 }
 const HELP: &str = "Tab  Briefing / Library / Chat     ↑↓  Scroll or select     Esc  Back
+Ctrl+G  Ask Manager for a prioritized catch-up with your input empty
 Library: type to filter, Enter to resume, Ctrl+P to pin, Ctrl+K to park
 :seen                  Mark the briefing reviewed
 :note TEXT             Remember a workspace decision
@@ -202,7 +203,7 @@ impl App {
                     lines.push(Line::styled(l.to_string(), style));
                 }
             } else {
-                if self.snap.book.agent_chat.is_empty() {
+                if self.snap.book.agent_chat.is_empty() && self.pending.is_none() {
                     lines.push(Line::styled(
                         "Ask what needs attention, or find a conversation by topic.",
                         bold(TEAL),
@@ -210,8 +211,13 @@ impl App {
                 }
                 for (q, a) in &self.snap.book.agent_chat {
                     lines.push(Line::styled(format!("You   {q}"), bold(BLUE)));
+                    lines.push(Line::styled("Manager", bold(TEAL)));
                     lines.extend(a.lines().map(|s| Line::raw(s.to_string())));
                     lines.push(Line::raw(""));
+                }
+                if self.pending.is_some() {
+                    lines.push(Line::styled(format!("You   {}", self.question), bold(BLUE)));
+                    lines.push(Line::styled("Manager   Thinking…", bold(GOLD)));
                 }
                 if !self.snap.book.notes.is_empty() && self.snap.book.agent_chat.is_empty() {
                     for note in &self.snap.book.notes {
@@ -261,7 +267,7 @@ impl App {
         } else if self.tab == 1 {
             "↑↓ select   ↵ resume   ^P pin   ^K park   Tab chat   Esc back"
         } else {
-            "Tab switch   ↑↓ scroll   :seen reviewed   :help controls   Esc close"
+            "^G catch up   Tab switch   ↑↓ scroll   :seen reviewed   :help   Esc close"
         };
         f.render_widget(
             Paragraph::new(help).style(Style::default().fg(if self.notice.is_empty() {
@@ -279,6 +285,10 @@ impl App {
             self.notice = resume_in(root, &e.id)?;
             return Ok(());
         }
+        ensure!(
+            self.pending.is_none() || self.input.trim_start().starts_with(':'),
+            "already thinking"
+        );
         let raw = std::mem::take(&mut self.input);
         let q = raw.trim();
         if q.is_empty() {
@@ -325,7 +335,6 @@ impl App {
             };
             self.refresh(root)?;
         } else {
-            ensure!(self.pending.is_none(), "already thinking");
             self.tab = 2;
             self.scroll = 0;
             let (tx, rx) = mpsc::channel();
@@ -344,6 +353,12 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         self.notice.clear();
         match key.code {
+            KeyCode::Char('g') if ctrl && self.input.is_empty() && self.tab != 1 && !self.help => {
+                self.check_agent()?;
+                ensure!(self.pending.is_none(), "already thinking");
+                self.input = CATCHUP.into();
+                self.submit(root)?;
+            }
             KeyCode::Char('c') if ctrl => return Ok(false),
             KeyCode::Esc if self.help => {
                 self.help = false;

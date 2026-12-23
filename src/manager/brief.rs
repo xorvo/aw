@@ -135,6 +135,18 @@ impl Snapshot {
         json!({"workspace":self.name,"id":e.id,"agent":e.agent,"session":e.session,"title":e.title,"summary":e.summary,"state":e.state,"location":e.live,"cwd":e.cwd,"updated":e.updated,"pinned":e.pinned,"snoozed_until":e.snoozed,"outputs":e.outputs,"worker":e.worker,
             "events":self.book.events.iter().rev().filter(|(_,id,_)|id==&e.id).take(12).collect::<Vec<_>>()})
     }
+    pub fn parking_candidate(&self, e: &Entry) -> bool {
+        e.snoozed <= now()
+            && !e.archived
+            && e.live == "open"
+            && !e.pinned
+            && matches!(e.state.as_str(), "done" | "idle")
+            && now().saturating_sub(e.updated) >= 14400
+            && !self
+                .jobs
+                .iter()
+                .any(|w| w.code.is_none() && w.parent_session == e.session)
+    }
     pub fn brief(&self) -> String {
         let mut groups: [Vec<String>; 5] = Default::default();
         let since = self.book.seen;
@@ -156,15 +168,7 @@ impl Snapshot {
                 }
                 groups[section].push(msg);
             }
-            if e.live == "open"
-                && !e.pinned
-                && matches!(e.state.as_str(), "done" | "idle")
-                && now().saturating_sub(e.updated) >= 14400
-                && !self
-                    .jobs
-                    .iter()
-                    .any(|w| w.code.is_none() && w.parent_session == e.session)
-            {
+            if self.parking_candidate(e) {
                 groups[4].push(format!("{} · :park {}", e.title, e.id));
             }
         }

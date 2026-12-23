@@ -199,25 +199,23 @@ notification shortcut when the pane cannot be matched to the workspace.
 
 ### Workspace manager
 
-AW Manager requires a configured AI agent. Run `aw manager status` to
-check your configuration. Without a provider, model and any required
-credentials, AW hides the Activity indicator, skips pinned tabs and leaves
-the Rex shortcut inactive. `aw history`, `aw resume`, `aw catchup` and
-`aw worker` work independently.
+Inside a workspace, run `aw manager`. On first use you can choose **Codex**
+or **Claude Code** and use the CLI's existing login. No additional API key
+is required. If necessary, sign in with `codex login` or `claude auth login`
+first. AW shows the executable paths and bypasses shell aliases and functions.
+Choose a number to send a small connection test without workspace data, or
+enter `q` to cancel. A successful test opens the manager.
 
-Choose a provider and model in `~/.agent-workspaces/manager.yaml`.
-For example, if you already have this model installed in Ollama, use
+Run `aw manager setup` from any directory to change the choice for this
+machine. AW saves the provider, executable path and detected model in
+`~/.agent-workspaces/manager.yaml`. It keeps each workspace's conversations
+separate. Run setup again after moving the CLI or to pick up a new default
+model. `aw manager status` checks local configuration without contacting
+the agent. Signing out later can still cause a request to fail.
 
-```yaml
-provider: ollama
-model: llama3.2
-```
-
-Ollama connects to the local server on port 11434. For Gemini, set
-`provider: gemini` and a Gemini model ID. Supply `GEMINI_API_KEY` in
-the manager process environment. Run `aw manager` directly from a shell
-with the key if Rex does not inherit it. `AW_MANAGER_PROVIDER` and
-`AW_MANAGER_MODEL` override the file.
+With no configuration, AW hides the manager in Rex. Opening a workspace,
+restoring a pinned tab and running scripts never start the setup wizard.
+History, resume, workers and the ordinary `aw catchup` still work.
 
 Once configured, press **Ctrl+B, then Shift+M** in a managed Rex tab or run `aw manager`.
 Tab cycles through **Briefing**, **Library** and **Chat**. Esc goes back
@@ -230,10 +228,15 @@ If the shortcut is missing, use `aw manager` or merge the binding from
 - **Briefing** groups attention requests, results, work in progress and
   older idle tabs. Type `:seen` to advance the review time. Pending
   decisions stay visible. Use `:snooze ID` to defer one for an hour.
+  With an empty input in Briefing or Chat, press **Ctrl+G** to ask the
+  agent what needs your decision, what changed and which tabs to put away.
+  This leaves the review time unchanged.
 - **Library** searches conversation titles, recent topics, summaries,
   provider IDs and output titles. Select with the arrow keys. Press Enter
   to focus or resume, Ctrl+P to protect a conversation, or Ctrl+K to park.
-  AW derives labels from agent titles and short prompt excerpts.
+  AW keeps an initial descriptive title across follow-up prompts. When
+  Rex applies a native agent title to a verified pane, AW saves it for
+  later searches even after the tab closes.
   `:rename ID TITLE` keeps your own title in the library.
 - **Chat** accepts questions like “What needs attention?” and “Where did
   we discuss the tray icon?” Use `:note TEXT` for workspace decisions and
@@ -242,6 +245,7 @@ If the shortcut is missing, use `aw manager` or merge the binding from
 
 ```sh
 aw catchup                  # add --seen to mark reviewed, --all for all workspaces
+aw catchup --ai             # ask the manager to prioritize just this workspace
 aw history search tray icon
 aw history show ID
 aw history park ID
@@ -276,13 +280,35 @@ Only explicit controls launch agents. The advisory model has no tools,
 terminal access or action parser. Text in answers, notes and session
 records cannot issue commands.
 
-Only explicit questions contact the configured agent. Requests include
-the model name, question, workspace name, live session and worker counts,
-recent chat, notes, a briefing and matching summaries with output titles.
+The CLI runs in a temporary directory with a small environment and no
+inherited Rex identity. AW sends questions over stdin. Codex uses an ephemeral
+app-server thread with isolated tools and no connected environments. AW
+checks that the server recognizes isolation before sending evidence.
+Claude Code uses restricted safe mode, an empty tool list, strict MCP
+configuration and no session persistence. Older CLIs may need an upgrade.
+Antigravity remains available for delegated work. Its CLI could not confirm
+an empty tool list in our isolation test.
+
+Only setup tests and explicit questions contact the agent. Questions include
+the workspace name, manager identity, recent chat, notes, briefing, matching
+summaries with output titles, and a short index of up to 40 recent or pinned
+conversation titles. AW includes totals plus details for up to 32 verified
+live sessions and 32 running workers, separately from keyword matches.
 If a request fails, AW reports the error and leaves chat history unchanged.
 The old `local` search mode has been removed. Chat records from 2.5.0 stay
 on disk separately because that version mixed search results with model
 replies. AW excludes those records from new conversations.
+
+#### Other providers
+
+Existing Ollama and Gemini configurations still work. For local Ollama,
+set `provider: ollama` and `model: llama3.2` (or another installed model)
+in `~/.agent-workspaces/manager.yaml`. AW uses localhost port 11434.
+For Gemini, set `provider: gemini` and a Gemini model ID, then supply
+`GEMINI_API_KEY` in the manager process environment. `AW_MANAGER_PROVIDER`
+and `AW_MANAGER_MODEL` override the file. Unset both before running setup.
+
+#### Stored history
 
 AW stores private local JSON under `~/.agent-workspaces/library/`.
 Conversation metadata persists across tab closure. Records may contain

@@ -81,7 +81,7 @@ _aw() {
   case ${words[2]} in
     (backend) _values backend rex tmux auto ;;
     (history) _values history search show pin unpin rename park snooze archive ;;
-    (manager) _values manager launch status --pin --unpin ;;
+    (manager) _values manager setup launch status --pin --unpin ;;
     (worker) _values worker run list peek attach detach wait stop dismiss ;;
     (layout) _values layout on off status outputs repos ;;
     (start|enter|open|delete|rm)

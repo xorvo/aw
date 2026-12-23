@@ -114,7 +114,7 @@ _aw() {
   case ${words[2]} in
     (backend) _values backend rex tmux auto ;;
     (history) _values history search show pin unpin rename park snooze archive ;;
-    (manager) _values manager launch status --pin --unpin ;;
+    (manager) _values manager setup launch status --pin --unpin ;;
     (worker) _values worker run list peek attach detach wait stop dismiss ;;
     (layout) _values layout on off status outputs repos ;;
     (start|enter|open|delete|rm)
@@ -224,7 +224,7 @@ __aw_complete() {
 
   case "$cmd" in
     history) COMPREPLY=( $(compgen -W "search show pin unpin rename park snooze archive" -- "$cur") ) ;;
-    manager) COMPREPLY=( $(compgen -W "launch status --pin --unpin" -- "$cur") ) ;;
+    manager) COMPREPLY=( $(compgen -W "setup launch status --pin --unpin" -- "$cur") ) ;;
     worker) COMPREPLY=( $(compgen -W "run list peek attach detach wait stop dismiss" -- "$cur") ) ;;
     layout) COMPREPLY=( $(compgen -W "on off status outputs repos" -- "$cur") ) ;;
     backend) COMPREPLY=( $(compgen -W "rex tmux auto" -- "$cur") ) ;;
@@ -299,7 +299,7 @@ __aw_chpwd
 # ---------- Tab completion ----------
 complete -c aw -f
 # Subcommands.
-complete -c aw -n '__fish_seen_subcommand_from manager' -a 'launch status --pin --unpin'
+complete -c aw -n '__fish_seen_subcommand_from manager' -a 'setup launch status --pin --unpin'
 complete -c aw -n '__fish_seen_subcommand_from history' -a 'search show pin unpin rename park snooze archive'
 complete -c aw -n '__fish_seen_subcommand_from worker' -a 'run list peek attach detach wait stop dismiss'
 complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status outputs repos'

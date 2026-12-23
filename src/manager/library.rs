@@ -22,6 +22,7 @@ pub(crate) struct Entry {
     pub state: String,
     pub title: String,
     pub manual: bool,
+    pub native_title: bool,
     pub summary: String,
     pub topics: Vec<String>,
     pub pinned: bool,
@@ -284,7 +285,10 @@ pub(crate) fn record(
         if !text.is_empty() && row.topics.last() != Some(&text) {
             let next = title(&text);
             if !row.manual
-                && (row.topics.is_empty() || next.split_whitespace().count() >= 5)
+                && !row.native_title
+                && (row.topics.is_empty()
+                    || (row.title.split_whitespace().count() < 3
+                        && next.split_whitespace().count() >= 5))
                 && !next.is_empty()
             {
                 row.title = next;
@@ -406,4 +410,72 @@ pub(crate) fn fallback_title(pane: &str, workspace: &str) -> Option<String> {
         .values()
         .find(|r| r.agent == a && r.session == s && r.pane == pane)?;
     (row.manual || !row.topics.is_empty()).then(|| row.title.clone())
+}
+
+// Capture the provider title when Rex applies it, before the pane can go
+// away. Neither an old hook for a reused pane nor a generic label is enough.
+pub(crate) fn remember_title(
+    pane: &str,
+    workspace: &str,
+    agent: &str,
+    pid: u32,
+    title: &str,
+) -> Result<()> {
+    if !enabled()
+        || !rex::valid_block(pane)
+        || pid == 0
+        || Path::new(workspace).file_name() != Some(workspace.as_ref())
+    {
+        return Ok(());
+    }
+    let Some((provider, sid)) = crate::output::pane_session(pane) else {
+        return Ok(());
+    };
+    if provider != (if agent == "agy" { "antigravity" } else { agent }) {
+        return Ok(());
+    }
+    let root = Paths::from_env()?.workspace_dir(workspace).canonicalize()?;
+    if !dir(&root)?.join("sessions.json").exists() {
+        return Ok(());
+    }
+    edit(&root, |book| {
+        if let Some(e) = book.entries.values_mut().find(|e| {
+            e.session == sid
+                && e.agent == provider
+                && e.pane == pane
+                && (e.pid == 0 || e.pid == pid)
+        }) {
+            e.remember_title(title);
+        }
+        Ok(())
+    })
+}
+impl Entry {
+    fn remember_title(&mut self, title: &str) {
+        let title = excerpt(title, 96);
+        if !self.manual && !title.is_empty() {
+            self.title = title;
+            self.native_title = true;
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_titles_survive_closure_and_respect_manual_titles() {
+        let mut e = Entry {
+            title: "first prompt".into(),
+            ..Default::default()
+        };
+        e.remember_title("Billing migration");
+        let mut e: Entry = serde_json::from_slice(&serde_json::to_vec(&e).unwrap()).unwrap();
+        assert!(e.native_title);
+        e.remember_title("token=secret");
+        assert_eq!(e.title, "Billing migration");
+        e.manual = true;
+        e.title = "My own title".into();
+        e.remember_title("New provider title");
+        assert_eq!(e.title, "My own title");
+    }
 }

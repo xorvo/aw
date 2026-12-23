@@ -37,6 +37,14 @@ pub(super) fn sync(dir: &Path, rows: &mut [Row], enabled: bool) -> Result<()> {
         ])
         .is_ok()
     });
+    if enabled && before != labels {
+        for r in rows.iter().filter(|r| !r.extra.agent_title.is_empty()
+            && labels.get(&r.id) != before.get(&r.id) && labels.contains_key(&r.id)) {
+            if let (Some(workspace), Some(title)) = (r.session.strip_prefix("aw-"), r.conversation()) {
+                let _ = crate::manager::remember_title(&r.id, workspace, r.agent(), r.extra.pid, &title);
+            }
+        }
+    }
     if before != labels {
         atomic(&path, &serde_json::to_vec(&labels)?)?;
     }

@@ -13,7 +13,7 @@ use crate::{
 use anyhow::{bail, ensure, Context, Result};
 use brief::{age, snapshot};
 pub(crate) use library::Entry;
-pub(crate) use library::{clip, fallback_title, record};
+pub(crate) use library::{clip, fallback_title, record, remember_title};
 use library::{edit, read, Book};
 use serde_json::json;
 use std::{
@@ -34,11 +34,15 @@ pub struct Args {
     from: Option<String>,
     #[arg(long, hide = true)]
     task_ticket: Option<String>,
+    #[arg(long, hide = true)]
+    restored: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
 #[derive(clap::Subcommand, Debug)]
 enum Command {
+    /// Choose and test a signed-in manager CLI for this machine
+    Setup,
     /// Start one agent with the exact task you supply
     Launch {
         #[arg(value_parser=["codex","claude","agy"])]
@@ -459,6 +463,7 @@ fn mark(root: &Path, through: u64) -> Result<()> {
         Ok(())
     })
 }
+pub const CATCHUP: &str = "Catch me up. What needs my decision first? What changed since review, and which idle tabs can I safely put away? Include exact conversation IDs and skip empty sections.";
 pub fn ask(question: &str) -> Result<()> {
     control()?;
     let agent = advisor::configured()?;
@@ -467,6 +472,7 @@ pub fn ask(question: &str) -> Result<()> {
 }
 pub fn run(args: Args) -> Result<()> {
     control()?;
+    let direct = args.from.is_none() && !args.restored;
     if let Some(from) = args.from {
         ensure!(rex::valid_block(&from), "invalid source pane");
         let (session, _) = rex::location(&from)?;
@@ -478,6 +484,17 @@ pub fn run(args: Args) -> Result<()> {
         let dir = Paths::from_env()?.workspace_dir(n);
         env::set_current_dir(&dir)?;
     }
+    if matches!(args.command, Some(Command::Setup)) {
+        ensure!(
+            direct && args.task_ticket.is_none() && !args.pin && !args.unpin,
+            "run aw manager setup in your shell"
+        );
+        ensure!(library::enabled(), "AW history disabled");
+        if advisor::configure()?.is_some() {
+            println!("Run aw manager in a workspace or press Ctrl+B then Shift+M in Rex.");
+        }
+        return Ok(());
+    }
     let root = root()?;
     env::set_current_dir(&root)?;
     if let Some(ticket) = args.task_ticket {
@@ -487,6 +504,7 @@ pub fn run(args: Args) -> Result<()> {
     // after the user removes the agent or its credentials.
     let configured = advisor::configured();
     match args.command {
+        Some(Command::Setup) => unreachable!(),
         Some(Command::Status) => match configured {
             Ok(agent) => println!(
                 "{} · {} · {}",
@@ -516,7 +534,20 @@ pub fn run(args: Args) -> Result<()> {
             pin(&root, true)?;
         }
         None => {
-            let agent = configured?;
+            let agent = match configured {
+                Ok(agent) => agent,
+                Err(_)
+                    if direct
+                        && std::io::stdin().is_terminal()
+                        && std::io::stdout().is_terminal() =>
+                {
+                    let Some(agent) = advisor::configure()? else {
+                        return Ok(());
+                    };
+                    agent
+                }
+                Err(e) => return Err(e),
+            };
             ensure!(std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
                 "AW Manager requires a terminal. Use aw ask for a question or aw catchup for a briefing");
             ui::run(&root, agent)?;

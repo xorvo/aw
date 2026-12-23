@@ -24,7 +24,14 @@ pub enum Cmd {
     /// Ask the workspace manager about recent work
     Ask { #[arg(required=true, num_args=1..)] question: Vec<String> },
     /// Briefing on decisions, progress and work ready for review
-    Catchup { #[arg(long)] all: bool, #[arg(long)] seen: bool, #[arg(long)] json: bool },
+    Catchup {
+        #[arg(long)] all: bool,
+        #[arg(long)] seen: bool,
+        #[arg(long)] json: bool,
+        /// Ask the manager to prioritize this workspace without marking it reviewed
+        #[arg(long, conflicts_with_all = ["all", "seen", "json"])]
+        ai: bool,
+    },
     /// Search and organize saved agent conversations
     History(crate::manager::History),
     /// Focus, unpark or reopen a saved conversation by exact ID

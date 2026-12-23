@@ -35,7 +35,7 @@ __aw_chpwd
 # ---------- Tab completion ----------
 complete -c aw -f
 # Subcommands.
-complete -c aw -n '__fish_seen_subcommand_from manager' -a 'launch status --pin --unpin'
+complete -c aw -n '__fish_seen_subcommand_from manager' -a 'setup launch status --pin --unpin'
 complete -c aw -n '__fish_seen_subcommand_from history' -a 'search show pin unpin rename park snooze archive'
 complete -c aw -n '__fish_seen_subcommand_from worker' -a 'run list peek attach detach wait stop dismiss'
 complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status outputs repos'

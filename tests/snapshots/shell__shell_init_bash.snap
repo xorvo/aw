@@ -64,7 +64,7 @@ __aw_complete() {
 
   case "$cmd" in
     history) COMPREPLY=( $(compgen -W "search show pin unpin rename park snooze archive" -- "$cur") ) ;;
-    manager) COMPREPLY=( $(compgen -W "launch status --pin --unpin" -- "$cur") ) ;;
+    manager) COMPREPLY=( $(compgen -W "setup launch status --pin --unpin" -- "$cur") ) ;;
     worker) COMPREPLY=( $(compgen -W "run list peek attach detach wait stop dismiss" -- "$cur") ) ;;
     layout) COMPREPLY=( $(compgen -W "on off status outputs repos" -- "$cur") ) ;;
     backend) COMPREPLY=( $(compgen -W "rex tmux auto" -- "$cur") ) ;;

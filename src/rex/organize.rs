@@ -218,6 +218,7 @@ impl Live {
             args.extend([
                 crate::install::aw_path()?.to_string_lossy().into_owned(),
                 "manager".into(),
+                "--restored".into(),
             ]);
             let spec = json!({"focus":focus,"window_label":"✦ Manager","idempotency_key":format!("manager-{sid}"),
                 "layout":{"block":{"label":"aw-manager","flavor":"com.superlogical.terminal.shell",

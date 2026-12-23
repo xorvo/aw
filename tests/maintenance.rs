@@ -268,3 +268,19 @@ fn custom_hook_wrapper_and_malformed_data_are_never_replaced() {
         assert_eq!(fs::read_to_string(&path).unwrap(), custom);
     }
 }
+
+#[test]
+fn stock_250_manager_binding_gets_a_config_check_before_opening_rex() {
+    let e = fixture();
+    run(&e, INSTALL);
+    let path = e.home.join(REX);
+    let expected = fs::read_to_string(&path).unwrap();
+    let mut old = expected.clone();
+    let start = old.find("    local ready = rex.exec(").unwrap();
+    let end = start + old[start..].find("    rex.session.new_layer{").unwrap();
+    old.replace_range(start..end, "");
+    fs::write(&path, old).unwrap();
+    fs::remove_file(e.install_dir.join("integrations.json")).unwrap();
+    run(&e, OPEN);
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+}

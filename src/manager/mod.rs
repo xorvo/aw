@@ -50,6 +50,8 @@ enum Command {
     },
     /// Show the current manager configuration and availability
     Status,
+    #[command(hide = true)]
+    Check,
 }
 #[derive(clap::Args, Debug)]
 pub struct History {
@@ -459,7 +461,8 @@ fn mark(root: &Path, through: u64) -> Result<()> {
 }
 pub fn ask(question: &str) -> Result<()> {
     control()?;
-    println!("{}", advisor::answer(&root()?, question)?);
+    let agent = advisor::configured()?;
+    println!("{}", advisor::answer(&root()?, question, &agent)?);
     Ok(())
 }
 pub fn run(args: Args) -> Result<()> {
@@ -480,27 +483,44 @@ pub fn run(args: Args) -> Result<()> {
     if let Some(ticket) = args.task_ticket {
         return dispatch(&root, &ticket);
     }
+    // Configuration diagnostics and removing a saved pin must work even
+    // after the user removes the agent or its credentials.
+    let configured = advisor::configured();
     match args.command {
+        Some(Command::Status) => match configured {
+            Ok(agent) => println!(
+                "{} · {} · {}",
+                name(&root)?,
+                agent.label(),
+                activity(name(&root)?)
+            ),
+            Err(err) => println!("{} · {err}", name(&root)?),
+        },
+        Some(Command::Check) => {
+            configured?;
+        }
         Some(Command::Launch {
             agent,
             task,
             background,
-        }) => println!("{}", launch(&root, &agent, &task.join(" "), background)?),
-        Some(Command::Status) => println!(
-            "{} · {} · {}",
-            name(&root)?,
-            advisor::provider(),
-            indicator(name(&root)?)
-        ),
-        None if args.pin => pin(&root, true)?,
+        }) => {
+            configured?;
+            println!("{}", launch(&root, &agent, &task.join(" "), background)?);
+        }
         None if args.unpin => edit(&root, |b| {
             b.manager_tab.clear();
             Ok(())
         })?,
-        None if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() => {
-            ui::run(&root)?
+        None if args.pin => {
+            configured?;
+            pin(&root, true)?;
         }
-        None => println!("{}", snapshot(&root)?.brief()),
+        None => {
+            let agent = configured?;
+            ensure!(std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
+                "AW Manager requires a terminal. Use aw ask for a question or aw catchup for a briefing");
+            ui::run(&root, agent)?;
+        }
     }
     Ok(())
 }
@@ -520,7 +540,7 @@ pub(crate) fn on_open(dir: &Path) {
         return;
     }
     if let Ok(root) = dir.canonicalize() {
-        if read(&root).is_ok_and(|b| !b.manager_tab.is_empty()) {
+        if read(&root).is_ok_and(|b| !b.manager_tab.is_empty()) && advisor::configured().is_ok() {
             if let Err(e) = pin(&root, false) {
                 eprintln!("aw: manager tab: {e}");
             }
@@ -528,9 +548,12 @@ pub(crate) fn on_open(dir: &Path) {
     }
 }
 pub(crate) fn indicator(n: &str) -> String {
-    if !library::enabled() {
+    if !library::enabled() || advisor::configured().is_err() {
         return String::new();
     }
+    activity(n)
+}
+fn activity(n: &str) -> String {
     let check = |file: &str| -> Result<bool> {
         let root = Paths::from_env()?.workspace_dir(n).canonicalize()?;
         let path = library::dir(&root)?.join(file);
@@ -557,7 +580,10 @@ pub(crate) fn housekeeping<'a>(names: impl Iterator<Item = &'a str>) {
         return;
     }
     NEXT.store(now() + 60, Ordering::Relaxed);
-    let delay = advisor::park_hours().saturating_mul(3600);
+    let Ok(agent) = advisor::configured() else {
+        return;
+    };
+    let delay = agent.auto_park_hours.saturating_mul(3600);
     if delay == 0 || control().is_err() {
         return;
     }

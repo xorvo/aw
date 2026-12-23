@@ -65,10 +65,11 @@ fn stock(body: &str) -> bool {
     template == include_str!("assets/rex.lua.tmpl")
         || matches!(
             super::digest(&template).as_str(),
-            // 2.0, 2.1–2.3, 2.4
+            // 2.0, 2.1–2.3, 2.4, 2.5.0
             "0064e7d62a5878c19c63f68a71ef56eeaf510639ae5197ed1371ba0a2f2d8c3d"
                 | "5b356ecbda882ce80b6d05ea8be7b27883d314c02fc6327f590820a597421a77"
                 | "aa8b790199a1331c096e5a994ccba6644142db43fd0e9c3367a270b47f6d3d73"
+                | "8f21567177b262372f55dd0ea4c6b095b9b2a6c47fe9b0efd1f8b4da7e3b6594"
         )
 }
 

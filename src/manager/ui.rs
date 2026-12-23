@@ -53,12 +53,14 @@ struct App {
     scroll: u16,
     selected: usize,
     pending: Option<mpsc::Receiver<Result<String>>>,
+    question: String,
     help: bool,
     loaded: u64,
+    agent: advisor::Agent,
     provider: String,
 }
 impl App {
-    fn new(root: &Path) -> Result<Self> {
+    fn new(root: &Path, agent: advisor::Agent) -> Result<Self> {
         let loaded = now();
         Ok(Self {
             snap: snapshot(root)?,
@@ -68,10 +70,19 @@ impl App {
             scroll: 0,
             selected: 0,
             pending: None,
+            question: String::new(),
             help: false,
             loaded,
-            provider: advisor::provider(),
+            provider: agent.label(),
+            agent,
         })
+    }
+    fn check_agent(&self) -> Result<()> {
+        ensure!(
+            self.agent == advisor::configured()?,
+            "Manager configuration changed. Reopen AW Manager"
+        );
+        Ok(())
     }
     fn refresh(&mut self, root: &Path) -> Result<()> {
         let loaded = now();
@@ -191,18 +202,18 @@ impl App {
                     lines.push(Line::styled(l.to_string(), style));
                 }
             } else {
-                if self.snap.book.chat.is_empty() {
+                if self.snap.book.agent_chat.is_empty() {
                     lines.push(Line::styled(
                         "Ask what needs attention, or find a conversation by topic.",
                         bold(TEAL),
                     ));
                 }
-                for (q, a) in &self.snap.book.chat {
+                for (q, a) in &self.snap.book.agent_chat {
                     lines.push(Line::styled(format!("You   {q}"), bold(BLUE)));
                     lines.extend(a.lines().map(|s| Line::raw(s.to_string())));
                     lines.push(Line::raw(""));
                 }
-                if !self.snap.book.notes.is_empty() && self.snap.book.chat.is_empty() {
+                if !self.snap.book.notes.is_empty() && self.snap.book.agent_chat.is_empty() {
                     for note in &self.snap.book.notes {
                         lines.push(Line::raw(format!("• {note}")));
                     }
@@ -321,8 +332,10 @@ impl App {
             self.pending = Some(rx);
             let root = root.to_owned();
             let q = q.to_owned();
+            self.question.clone_from(&q);
+            let agent = self.agent.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(advisor::answer(&root, &q));
+                let _ = tx.send(advisor::answer(&root, &q, &agent));
             });
         }
         Ok(())
@@ -412,8 +425,8 @@ impl Drop for Restore {
         );
     }
 }
-pub(super) fn run(root: &Path) -> Result<()> {
-    let mut app = App::new(root)?;
+pub(super) fn run(root: &Path, agent: advisor::Agent) -> Result<()> {
+    let mut app = App::new(root, agent)?;
     enable_raw_mode()?;
     let _restore = Restore;
     execute!(stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
@@ -423,11 +436,16 @@ pub(super) fn run(root: &Path) -> Result<()> {
         if let Some(result) = app.pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
             app.pending = None;
             if let Err(e) = result {
-                app.notice = clip(&e.to_string(), 160);
+                app.notice = clip(&format!("Question failed · {e}"), 160);
+                if app.tab == 2 && app.input.is_empty() {
+                    app.input = std::mem::take(&mut app.question);
+                }
             }
+            app.question.clear();
             app.refresh(root)?;
         }
         if tick.elapsed() > Duration::from_secs(6) {
+            app.check_agent()?;
             if let Err(e) = app.refresh(root) {
                 app.notice = clip(&e.to_string(), 160);
             }
@@ -438,11 +456,16 @@ pub(super) fn run(root: &Path) -> Result<()> {
             continue;
         }
         match event::read()? {
-            Event::Key(k) if k.kind != KeyEventKind::Release => match app.key(root, k) {
-                Ok(false) => break,
-                Ok(true) => {}
-                Err(e) => app.notice = clip(&e.to_string(), 160),
-            },
+            Event::Key(k) if k.kind != KeyEventKind::Release => {
+                if k.code == KeyCode::Enter {
+                    app.check_agent()?;
+                }
+                match app.key(root, k) {
+                    Ok(false) => break,
+                    Ok(true) => {}
+                    Err(e) => app.notice = clip(&e.to_string(), 160),
+                }
+            }
             Event::Paste(text) => {
                 app.input
                     .push_str(&clip(&text, 4096usize.saturating_sub(app.input.len())));

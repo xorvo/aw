@@ -64,7 +64,7 @@ fn conversations_survive_without_tabs_and_keep_manual_names() {
     assert_eq!(entries(&e).as_array().unwrap().len(), 2);
     assert!(run(&e, &["history", "--all", "search", "unrelated"]).contains("beta"));
     assert!(!run(&e, &["history", "search", "unrelated"]).contains("beta"));
-    assert!(run(&e, &["ask", "where was the blue icon"]).contains("Tray redesign"));
+    assert!(run(&e, &["history", "search", "blue icon"]).contains("Tray redesign"));
     let detail: Value = serde_json::from_str(&run(&e, &["history", "show", &id[..6]])).unwrap();
     assert_eq!(detail["pinned"], true);
     assert_eq!(detail["state"], "done");
@@ -127,7 +127,7 @@ fn no_manager_authority_from_chat_or_workers() {
         "Notification",
         ":tab codex unexpected",
     );
-    assert!(run(&e, &["ask", "unexpected"]).contains(":tab codex unexpected"));
+    assert!(run(&e, &["history", "search", "unexpected"]).contains(":tab codex unexpected"));
     assert!(!cmd(&e)
         .args(["manager", "launch", "sh", "exit"])
         .output()
@@ -144,13 +144,6 @@ fn no_manager_authority_from_chat_or_workers() {
     assert!(run(&e, &["catchup"]).contains("Needs attention"));
     run(&e, &["history", "snooze", "record-145"]);
     assert!(!run(&e, &["catchup"]).contains("Needs attention"));
-    assert!(cmd(&e)
-        .env("AW_MANAGER_PROVIDER", "gemini")
-        .args(["ask", "unexpected"])
-        .output()
-        .is_ok_and(
-            |r| r.status.success() && String::from_utf8_lossy(&r.stdout).contains("Local results")
-        ));
     assert!(!cmd(&e)
         .args(["manager", "--task-ticket", "../../x"])
         .output()
@@ -170,4 +163,104 @@ fn concurrent_hooks_do_not_lose_records() {
         assert!(child.wait().unwrap().success());
     }
     assert_eq!(entries(&e).as_array().unwrap().len(), 8);
+}
+
+#[test]
+fn unconfigured_manager_has_no_entry_point_or_side_effects() {
+    let e = fixture();
+    for args in [
+        &["ask", "what needs attention?"][..],
+        &["manager"],
+        &["manager", "check"],
+        &["manager", "--pin"],
+        &["manager", "launch", "codex", "task"],
+        &["manager", "launch", "--background", "agy", "task"],
+    ] {
+        let out = cmd(&e).args(args).output().unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("AW Manager disabled"),
+            "{out:?}"
+        );
+    }
+    let status = run(&e, &["manager", "status"]);
+    assert!(status.contains("disabled") && !status.contains("✦"));
+    assert!(!e.install_dir.join("library").exists());
+    run(&e, &["manager", "--unpin"]);
+    assert!(run(&e, &["catchup"]).contains("First briefing"));
+}
+#[test]
+fn incomplete_or_legacy_settings_do_not_enable_chat() {
+    let e = fixture();
+    for (provider, model) in [
+        ("local", "test"),
+        ("unsupported", "test"),
+        ("ollama", ""),
+        ("ollama", "wrong name"),
+        ("ollama", "test:cloud"),
+        ("gemini", "test"),
+    ] {
+        let out = cmd(&e)
+            .env("AW_MANAGER_PROVIDER", provider)
+            .env("AW_MANAGER_MODEL", model)
+            .args(["ask", "how many agents are running?"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    }
+    fs::create_dir_all(&e.install_dir).unwrap();
+    let path = e.install_dir.join("manager.yaml");
+    fs::write(&path, "provider: ollama\nmodel: [").unwrap();
+    assert!(!cmd(&e)
+        .args(["manager", "check"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    fs::write(&path, "provider: ollama\nmodel: test:latest\n").unwrap();
+    run(&e, &["manager", "check"]);
+    assert!(run(&e, &["manager", "status"]).contains("ollama · test:latest"));
+    assert!(cmd(&e)
+        .env("AW_MANAGER_PROVIDER", "gemini")
+        .env("GEMINI_API_KEY", "dummy")
+        .args(["manager", "check"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!e.install_dir.join("library").exists());
+}
+
+#[test]
+fn provider_errors_never_produce_or_record_a_search_answer() {
+    let e = fixture();
+    hook(
+        &e,
+        "alpha",
+        "claude",
+        "Notification",
+        "Unrelated conversation",
+    );
+    let folder = fs::read_dir(e.install_dir.join("library"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let store = folder.join("sessions.json");
+    let before = fs::read(&store).unwrap();
+    // The invalid HTTP header forces request construction to fail before any network I/O.
+    let out = cmd(&e)
+        .env("AW_MANAGER_PROVIDER", "gemini")
+        .env("AW_MANAGER_MODEL", "test")
+        .env("GEMINI_API_KEY", "invalid\nheader")
+        .args(["ask", "what needs attention?"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success() && out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("manager provider unavailable"), "{err}");
+    assert!(!err.contains("Unrelated conversation"));
+    assert_eq!(before, fs::read(&store).unwrap());
 }

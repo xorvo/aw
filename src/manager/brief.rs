@@ -214,87 +214,12 @@ impl Snapshot {
             lines.push(format!("\n{label}  {count}"));
             lines.extend(g.into_iter().take(10).map(|line| format!("  {line}")));
             if count > 10 {
-                lines.push(format!("  + {} more · see Library", count - 10));
+                lines.push(format!("  + {} more · aw history", count - 10));
             }
         }
         if lines.len() == 1 {
-            lines.push("No new activity. Search the library for earlier work.".into());
+            lines.push("No new activity. Use aw history to find earlier work.".into());
         }
         lines.join("\n")
-    }
-    pub fn answer(&self, q: &str) -> String {
-        let key = q.to_lowercase();
-        if key.contains("remember") || key.contains("notes") {
-            return if self.book.notes.is_empty() {
-                "No workspace notes yet. Use :note followed by a decision.".into()
-            } else {
-                self.book.notes.join("\n")
-            };
-        }
-        if [
-            "attention",
-            "waiting",
-            "blocked",
-            "blocker",
-            "focus",
-            "catch up",
-            "catchup",
-            "priorit",
-            "in progress",
-            "summary",
-            "brief",
-            "unfinished",
-        ]
-        .iter()
-        .any(|term| key.contains(term))
-        {
-            return self.brief();
-        }
-        if key.contains("background") || key.contains("worker") {
-            return if self.jobs.is_empty() {
-                "No recent workers.".into()
-            } else {
-                self.jobs
-                    .iter()
-                    .map(|w| format!("{} · {} · {}", w.id, w.title, w.status))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-        }
-        let mut rows = self.matches(q);
-        if key.contains("parked") {
-            rows = self.matches("");
-            rows.retain(|e| e.live == "parked");
-        }
-        if key.contains("pinned") {
-            rows = self.matches("");
-            rows.retain(|e| e.pinned);
-        }
-        let keywords = terms(q);
-        let mut parts: Vec<_> = self
-            .book
-            .notes
-            .iter()
-            .filter(|note| keywords.iter().any(|k| note.to_lowercase().contains(k)))
-            .map(|note| format!("Note · {note}"))
-            .collect();
-        for e in rows.into_iter().take(6) {
-            let mut msg = e.label();
-            if !e.summary.is_empty() {
-                msg.push_str(&format!("\n  {}", e.summary));
-            }
-            if !e.outputs.is_empty() {
-                msg.push_str(&format!("\n  ↗ {}", e.outputs.join(" · ")));
-            }
-            parts.push(msg);
-        }
-        if parts.is_empty() {
-            "I couldn't match a saved conversation. Try a project keyword, or ask what needs attention.".into()
-        } else {
-            format!(
-                "{}\n\nUse :resume ID to open a conversation.",
-                parts.join("\n\n")
-            )
-        }
     }
 }

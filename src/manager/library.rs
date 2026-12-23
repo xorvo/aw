@@ -65,7 +65,11 @@ impl Entry {
 pub(super) struct Book {
     pub entries: BTreeMap<String, Entry>,
     pub seen: u64,
-    pub chat: Vec<(String, String)>,
+    // v2.5.0 mixed search results with real answers without provenance.
+    // Preserve those records on disk, but never display or send them as model turns.
+    #[serde(rename = "chat", skip_serializing_if = "Vec::is_empty")]
+    legacy_chat: Vec<(String, String)>,
+    pub agent_chat: Vec<(String, String)>,
     pub events: Vec<(u64, String, String)>,
     pub manager_tab: String,
     pub notes: Vec<String>,

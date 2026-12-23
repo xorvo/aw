@@ -44,6 +44,10 @@ do
   end)
   rex.bind("ctrl+b>shift+m", function(ctx)
     if not ctx.block_id then return false end
+    local ready = rex.exec({aw, "manager", "--from", ctx.block_id, "check"}, {
+      env = {AW_BACKEND = "rex"}, timeout = 5,
+    })
+    if not ready or not ready.ok then return false end
     rex.session.new_layer{
       bounds = {0.08, 0.09, 0.84, 0.82}, focus = true,
       layout = rex.layout.block{

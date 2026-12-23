@@ -208,6 +208,13 @@ impl Live {
             (r.id.clone(), r.window.clone())
         } else {
             let mut args = terminal_env(Some((name, root.to_str().context("invalid path")?)));
+            // A pin can be requested from a shell with provider overrides.
+            // Never put the API key into a Rex command or its saved state.
+            for key in ["AW_MANAGER_PROVIDER", "AW_MANAGER_MODEL"] {
+                if let Ok(value) = std::env::var(key) {
+                    args.push(format!("{key}={value}"));
+                }
+            }
             args.extend([
                 crate::install::aw_path()?.to_string_lossy().into_owned(),
                 "manager".into(),

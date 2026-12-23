@@ -199,7 +199,27 @@ notification shortcut when the pane cannot be matched to the workspace.
 
 ### Workspace manager
 
-Press **Ctrl+B, then Shift+M** in a managed Rex tab or run `aw manager`.
+AW Manager requires a configured AI agent. Run `aw manager status` to
+check your configuration. Without a provider, model and any required
+credentials, AW hides the Activity indicator, skips pinned tabs and leaves
+the Rex shortcut inactive. `aw history`, `aw resume`, `aw catchup` and
+`aw worker` work independently.
+
+Choose a provider and model in `~/.agent-workspaces/manager.yaml`.
+For example, if you already have this model installed in Ollama, use
+
+```yaml
+provider: ollama
+model: llama3.2
+```
+
+Ollama connects to the local server on port 11434. For Gemini, set
+`provider: gemini` and a Gemini model ID. Supply `GEMINI_API_KEY` in
+the manager process environment. Run `aw manager` directly from a shell
+with the key if Rex does not inherit it. `AW_MANAGER_PROVIDER` and
+`AW_MANAGER_MODEL` override the file.
+
+Once configured, press **Ctrl+B, then Shift+M** in a managed Rex tab or run `aw manager`.
 Tab cycles through **Briefing**, **Library** and **Chat**. Esc goes back
 or closes the view. Run `aw manager --pin` to keep a dedicated first tab
 when the workspace opens. `aw manager --unpin` leaves the current tab alone
@@ -256,16 +276,13 @@ Only explicit controls launch agents. The advisory model has no tools,
 terminal access or action parser. Text in answers, notes and session
 records cannot issue commands.
 
-By default questions use local search and briefing rules. For free-form
-answers, set `provider: ollama` and `model: YOUR_INSTALLED_MODEL` in
-`~/.agent-workspaces/manager.yaml` for a local Ollama server on port 11434.
-For Gemini, use `provider: gemini`, set `model` to your chosen model ID,
-and supply `GEMINI_API_KEY` in the manager process environment. Run
-`aw manager` in your shell if Rex does not inherit the key. You can also
-set `AW_MANAGER_PROVIDER` and `AW_MANAGER_MODEL`. Only explicit questions
-contact a configured model. They include your question, workspace name,
-recent chat, notes, a briefing and matching session summaries with output
-titles. Use local mode for sensitive work.
+Only explicit questions contact the configured agent. Requests include
+the model name, question, workspace name, live session and worker counts,
+recent chat, notes, a briefing and matching summaries with output titles.
+If a request fails, AW reports the error and leaves chat history unchanged.
+The old `local` search mode has been removed. Chat records from 2.5.0 stay
+on disk separately because that version mixed search results with model
+replies. AW excludes those records from new conversations.
 
 AW stores private local JSON under `~/.agent-workspaces/library/`.
 Conversation metadata persists across tab closure. Records may contain

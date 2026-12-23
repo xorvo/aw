@@ -42,6 +42,17 @@ do
     if not r.ok then error(r.stderr) end
     return true
   end)
+  rex.bind("ctrl+b>shift+m", function(ctx)
+    if not ctx.block_id then return false end
+    rex.session.new_layer{
+      bounds = {0.08, 0.09, 0.84, 0.82}, focus = true,
+      layout = rex.layout.block{
+        flavor = "com.superlogical.terminal.shell", label = "aw-popup",
+        options = { shell = "none", command = {aw, "manager", "--from", ctx.block_id} },
+      },
+    }
+    return true
+  end)
   popup("a", "dash")
   popup("/", "dash", "--filter")
   dash("shift+n", "next-ready")

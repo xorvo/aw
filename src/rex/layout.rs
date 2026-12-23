@@ -287,6 +287,7 @@ fn refresh() -> Result<()> {
     if let Err(err) = names::sync(&dir, &mut rows, true) {
         eprintln!("aw: could not sync Rex labels: {err:#}");
     }
+    crate::manager::housekeeping(sessions.iter().filter_map(|s| s.label.strip_prefix("aw-")));
     // Hook payloads remain in their existing private state files. No terminal
     // output is captured. Avoid rewriting the cache on idle ticks.
     let path = dir.join("layout.json");

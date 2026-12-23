@@ -1,6 +1,6 @@
 [package]
 name = "aw"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
 description = "Manage isolated workspaces for AI agents, with a Rex or tmux dashboard for live state."
 license = "MIT"
@@ -21,6 +21,7 @@ name = "aw"
 path = "src/main.rs"
 
 [dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 libc = "0.2"
 sha2 = "0.10"
 url = "2"

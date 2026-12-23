@@ -7,7 +7,7 @@ end
 local function inspect(session)
   local sid = session.session_id
   local view = assert(rex.call("session.attach", {session_id=sid})).view
-  for index, window in ipairs(view.windows) do
+  for index, window in ipairs(view.windows or {}) do
     for _, layer in ipairs(window.layers) do
       local root = layer.layout or {}
       local other = false
@@ -32,9 +32,10 @@ local function inspect(session)
             row.root = anchor(root)
             if root.split then row.right = anchor(root.split.after) end
           end
-          if view.label:sub(1,3) == "aw-" and row.label ~= "aw-workspaces"
+          if (view.label:sub(1,3) == "aw-" or view.label:sub(1,9) == "AW Shelf ") and row.label ~= "aw-workspaces"
               and row.label ~= "aw-activity" and row.label ~= "aw-sidebar" and row.label ~= "aw-popup" then
             local fg = read("process").foreground or {}
+            row.pid = fg.pid or 0
             row.cwd, row.command = fg.cwd or "", fg.name or ""
             local title = read("title")
             if not title.owner or title.owner.pid == fg.pid then row.title = title.title or "" end

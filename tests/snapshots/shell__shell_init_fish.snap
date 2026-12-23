@@ -35,10 +35,12 @@ __aw_chpwd
 # ---------- Tab completion ----------
 complete -c aw -f
 # Subcommands.
+complete -c aw -n '__fish_seen_subcommand_from manager' -a 'launch status --pin --unpin'
+complete -c aw -n '__fish_seen_subcommand_from history' -a 'search show pin unpin rename park snooze archive'
 complete -c aw -n '__fish_seen_subcommand_from worker' -a 'run list peek attach detach wait stop dismiss'
 complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status outputs repos'
 complete -c aw -n '__fish_seen_subcommand_from backend' -a 'rex tmux auto'
-complete -c aw -n '__fish_use_subcommand' -a 'backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
+complete -c aw -n '__fish_use_subcommand' -a 'manager ask history catchup resume backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
 # Dynamic args.
 complete -c aw -n '__fish_seen_subcommand_from start enter open delete rm' -a '(command aw _list-workspaces 2>/dev/null)'
 complete -c aw -n '__fish_seen_subcommand_from edit-base init'             -a '(command aw _list-bases 2>/dev/null)'

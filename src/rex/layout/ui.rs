@@ -214,6 +214,7 @@ pub(super) struct App {
     pub offline: bool,
     tick: usize,
     workers: workers::View,
+    manager: String,
 }
 impl App {
     pub fn new(side: bool) -> Self {
@@ -232,6 +233,7 @@ impl App {
             offline: false,
             tick: 0,
             workers: Default::default(),
+            manager: String::new(),
         }
     }
 
@@ -311,6 +313,7 @@ impl App {
                 self.items.push(item);
             }
             self.workers.update(&mut self.items, me, &self.workspace);
+            self.manager=crate::manager::indicator(&self.workspace);
             self.history
                 .retain(|id, _| self.items.iter().any(|i| i.id == *id));
         }
@@ -508,6 +511,14 @@ impl App {
         };
         if top > 0 {
             text(f, 0, 0, w, &title, accent);
+            let x=title.chars().count() as u16+2;
+            let reserve=if w<76 {0} else if footer==0 && !self.workers.jobs.is_empty(){40}else{26};
+            let width=w.saturating_sub(reserve).saturating_sub(x);
+            if !self.side && width>=10 {
+                let busy=self.manager.contains('·');
+                let label=if busy && width<23 { "✦ Manager ●" }else{&self.manager};
+                text(f,x,0,width,label, if busy{bold(BUSY)}else{muted});
+            }
         }
         if top > 0 && !self.side && !self.workers.jobs.is_empty() && footer == 0 && w >= 76 {
             text(

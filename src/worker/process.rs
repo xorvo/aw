@@ -40,7 +40,7 @@ fn owner(name: &str, requested: Option<(String, String)>) -> Result<(String, Str
     Ok((agent, session, String::new()))
 }
 
-pub(super) fn launch(
+pub(crate) fn launch(
     root: PathBuf,
     title: Option<String>,
     interactive: bool,

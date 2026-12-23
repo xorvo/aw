@@ -197,6 +197,83 @@ A shared server can have a conversation ID without a verified pane.
 In that case use workspace view to find the output. AW omits the
 notification shortcut when the pane cannot be matched to the workspace.
 
+### Workspace manager
+
+Press **Ctrl+B, then Shift+M** in a managed Rex tab or run `aw manager`.
+Tab cycles through **Briefing**, **Library** and **Chat**. Esc goes back
+or closes the view. Run `aw manager --pin` to keep a dedicated first tab
+when the workspace opens. `aw manager --unpin` leaves the current tab alone
+and stops reopening it. Custom Rex bindings are preserved on upgrades.
+If the shortcut is missing, use `aw manager` or merge the binding from
+[the Rex template](src/install/assets/rex.lua.tmpl).
+
+- **Briefing** groups attention requests, results, work in progress and
+  older idle tabs. Type `:seen` to advance the review time. Pending
+  decisions stay visible. Use `:snooze ID` to defer one for an hour.
+- **Library** searches conversation titles, recent topics, summaries,
+  provider IDs and output titles. Select with the arrow keys. Press Enter
+  to focus or resume, Ctrl+P to protect a conversation, or Ctrl+K to park.
+  AW derives labels from agent titles and short prompt excerpts.
+  `:rename ID TITLE` keeps your own title in the library.
+- **Chat** accepts questions like “What needs attention?” and “Where did
+  we discuss the tray icon?” Use `:note TEXT` for workspace decisions and
+  `:help` for controls. Background jobs and manager activity appear in
+  the Activity pane when the layout is enabled.
+
+```sh
+aw catchup                  # add --seen to mark reviewed, --all for all workspaces
+aw history search tray icon
+aw history show ID
+aw history park ID
+aw resume ID
+aw ask "Which sessions are parked?"
+aw manager status
+```
+
+Parking moves an idle, single-conversation tab to a separate Rex session
+called `AW Shelf <workspace>`. The process stays alive. Leave another
+workspace tab open and dismiss any overlays on the tab you want to park.
+AW skips pinned, busy, waiting, shared or unverified tabs. Set
+`auto_park_hours: 24` in `~/.agent-workspaces/manager.yaml` to opt into
+automatic parking with the Rex layout enabled. It requires a native idle
+signal on an inactive tab. The default is suggestions only.
+
+`aw resume ID` looks for the original terminal first. For closed sessions,
+it asks the provider for the exact conversation in the recorded directory.
+Recovery depends on the provider retaining that history. Custom resume
+commands require manual launch. `aw history archive ID` removes a closed
+conversation from briefings while keeping it searchable. AW can backfill
+known IDs from recovery records and published outputs. It never scans
+provider transcript directories.
+
+#### Delegation and privacy
+
+Type `:tab codex TASK` or `:bg agy TASK` in Briefing or Chat. The equivalent
+CLI is `aw manager launch [--background] <codex|claude|agy> TASK`.
+A new agent runs at the workspace root with its usual permissions. A
+background agent gets an interactive worker terminal available in Activity.
+Only explicit controls launch agents. The advisory model has no tools,
+terminal access or action parser. Text in answers, notes and session
+records cannot issue commands.
+
+By default questions use local search and briefing rules. For free-form
+answers, set `provider: ollama` and `model: YOUR_INSTALLED_MODEL` in
+`~/.agent-workspaces/manager.yaml` for a local Ollama server on port 11434.
+For Gemini, use `provider: gemini`, set `model` to your chosen model ID,
+and supply `GEMINI_API_KEY` in the manager process environment. Run
+`aw manager` in your shell if Rex does not inherit the key. You can also
+set `AW_MANAGER_PROVIDER` and `AW_MANAGER_MODEL`. Only explicit questions
+contact a configured model. They include your question, workspace name,
+recent chat, notes, a briefing and matching session summaries with output
+titles. Use local mode for sensitive work.
+
+AW stores private local JSON under `~/.agent-workspaces/library/`.
+Conversation metadata persists across tab closure. Records may contain
+sensitive text, including up to 10 short prompt excerpts per conversation,
+a short summary, the last 40 manager exchanges and 48 notes. Set
+`AW_HISTORY=0` in agent and AW environments to disable recording and
+manager access. This leaves previously saved data in place.
+
 ### Background workers
 
 Keep delegated CLI jobs out of the tab bar. From a managed workspace,

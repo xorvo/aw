@@ -1,6 +1,7 @@
 //! Workers have a workspace owner and their own lifecycle, independent of
 //! pane state. Only explicit launches enter this registry.
 mod process;
+pub(crate) use process::launch;
 mod terminal;
 use crate::{
     dash::{cache_root, state::now_epoch},

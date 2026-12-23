@@ -37,10 +37,17 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
     let prompt_from_stdin = extract_prompt(&stdin_payload);
     let session_id_from_stdin = extract_session_id(&stdin_payload);
 
+    let remember = |pane: &str, name: &str, id: &str| {
+        if let Err(e) = crate::manager::record(agent_name, event, &stdin_payload,
+            prompt.as_deref().or(prompt_from_stdin.as_deref()), id, pane, name) {
+            eprintln!("aw: cannot update session library: {e}");
+        }
+    };
     // Even if a shell restores a Rex variable, a worker must never write
     // the parent pane's dashboard state or recovery manifest.
     if std::env::var_os("AW_WORKER_ID").is_some() {
         if let Ok(Some(w)) = crate::worker::current() {
+            remember("", w.root.file_name().and_then(|n|n.to_str()).unwrap_or_default(),session_id_from_stdin.as_deref().unwrap_or(""));
             let _ = crate::worker::activity(matches!(status, Status::Waiting));
             crate::output::hook(agent_name, event, &stdin_payload, "",
                 w.root.file_name().and_then(|n|n.to_str()).unwrap_or_default(),
@@ -49,6 +56,7 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
         return Ok(());
     }
     let Some(pane_id) = mux::current_pane() else {
+        remember("", "",session_id_from_stdin.as_deref().unwrap_or(""));
         // Desktop clients may have a workspace and a conversation but no PTY.
         crate::output::hook(
             agent_name,
@@ -90,11 +98,11 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
     state.server_pid = mux::server_pid();
 
     // CLI flag wins; then stdin payload; otherwise keep prior.
-    if let Some(p) = prompt {
+    if let Some(p) = prompt.clone() {
         if !p.is_empty() {
             state.last_prompt = p;
         }
-    } else if let Some(p) = prompt_from_stdin {
+    } else if let Some(p) = prompt_from_stdin.clone() {
         state.last_prompt = p;
     }
 
@@ -135,6 +143,8 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
                 .and_then(|p| crate::workspace::meta::WorkspaceMeta::containing(&p, std::path::Path::new(cwd)));
             if let Some((_, meta)) = meta {
                 if session != format!("aw-{}", meta.name) {
+                    let parked = session == crate::manager::shelf(&meta.name);
+                    remember(if parked { &pane_id } else { "" }, &meta.name, session_id_from_stdin.as_deref().unwrap_or(""));
                     crate::output::hook(agent_name, event, &stdin_payload, "", &meta.name,
                         session_id_from_stdin.as_deref().unwrap_or(""));
                     return Ok(());
@@ -154,6 +164,7 @@ pub fn run(agent: AgentKind, event: &str, prompt: Option<String>) -> Result<()> 
     };
 
     state.write_atomic(&path)?;
+    remember(&pane_id,&state.workspace,&state.session_id);
 
     crate::output::hook(
         agent_name,

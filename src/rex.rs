@@ -1,6 +1,7 @@
 //! Rex backend. Use the installed CLI for discovery and control, and always
 //! pass full server-issued IDs. Labels are user editable and can be ambiguous.
 pub mod layout;
+pub(crate) mod organize;
 use crate::dash::state::Status;
 use crate::mux::PaneInfo;
 use anyhow::{bail, ensure, Context, Result};
@@ -61,6 +62,7 @@ pub(crate) fn terminal_env(workspace: Option<(&str, &str)>) -> Vec<String> {
         vars.push("AW_BACKEND=rex".into());
     }
     for key in [
+        "AW_HISTORY",
         "AW_DASH_ICONS",
         "AW_STATE_DIR",
         "AW_INSTALL_DIR",
@@ -195,6 +197,7 @@ struct Row {
 #[serde(default)]
 struct Extra {
     sid: String,
+    pid: u32,
     index: usize,
     active: bool,
     focused: bool,
@@ -213,7 +216,7 @@ impl Row {
     fn ui(&self) -> bool {
         matches!(
             self.label.as_str(),
-            SIDEBAR | POPUP | layout::SIDE | layout::BOTTOM
+            SIDEBAR | POPUP | "aw-manager" | layout::SIDE | layout::BOTTOM
         )
     }
     fn native(&self) -> Option<(Status, u64)> {
@@ -260,7 +263,7 @@ impl Row {
             .take(96).collect();
         let text = text.trim();
         match text.to_ascii_lowercase().as_str() {
-            "" | "shell" | SIDEBAR | POPUP | layout::SIDE | layout::BOTTOM | "codex"
+            "" | "shell" | SIDEBAR | POPUP | "aw-manager" | layout::SIDE | layout::BOTTOM | "codex"
             | "claude" | "claude code" | "pi" | "opencode" | "kimi" | "gemini" | "copilot"
             | "agy" | "antigravity" => None,
             _ => Some(text.to_owned()),
@@ -454,6 +457,7 @@ pub fn start(name: &str, dir: &Path) -> Result<()> {
             .to_owned()
     };
     crate::manifest::record_session(&label, name, cwd);
+    crate::manager::on_open(dir);
     layout::auto();
     if let Err(e) = select_session(&id, None) {
         eprintln!("Rex session {label} is ready. Select it in Rex. {e:#}");

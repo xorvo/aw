@@ -88,6 +88,7 @@ __aw_bases() {
 _aw() {
   local -a top
   top=(
+    'manager:Talk to workspace manager' 'ask:Ask workspace manager' 'history:Find conversations' 'catchup:Show briefing' 'resume:Reopen conversation'
     'backend:Select rex, tmux or auto' 'layout:Configure automatic Rex panels' 'worker:Manage background jobs' 'context:Show workspace identity' 'instructions:Show or edit AW guidance' 'doctor:Check agent integrations' 'output:Publish or open a deliverable' 'focus:Focus a pane'
     'init:Initialize base workspace'
     'create:Create a new workspace from a base'
@@ -112,6 +113,8 @@ _aw() {
   fi
   case ${words[2]} in
     (backend) _values backend rex tmux auto ;;
+    (history) _values history search show pin unpin rename park snooze archive ;;
+    (manager) _values manager launch status --pin --unpin ;;
     (worker) _values worker run list peek attach detach wait stop dismiss ;;
     (layout) _values layout on off status outputs repos ;;
     (start|enter|open|delete|rm)
@@ -214,12 +217,14 @@ __aw_complete() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local subs="backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
+  local subs="manager ask history catchup resume backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") ); return 0
   fi
 
   case "$cmd" in
+    history) COMPREPLY=( $(compgen -W "search show pin unpin rename park snooze archive" -- "$cur") ) ;;
+    manager) COMPREPLY=( $(compgen -W "launch status --pin --unpin" -- "$cur") ) ;;
     worker) COMPREPLY=( $(compgen -W "run list peek attach detach wait stop dismiss" -- "$cur") ) ;;
     layout) COMPREPLY=( $(compgen -W "on off status outputs repos" -- "$cur") ) ;;
     backend) COMPREPLY=( $(compgen -W "rex tmux auto" -- "$cur") ) ;;
@@ -294,10 +299,12 @@ __aw_chpwd
 # ---------- Tab completion ----------
 complete -c aw -f
 # Subcommands.
+complete -c aw -n '__fish_seen_subcommand_from manager' -a 'launch status --pin --unpin'
+complete -c aw -n '__fish_seen_subcommand_from history' -a 'search show pin unpin rename park snooze archive'
 complete -c aw -n '__fish_seen_subcommand_from worker' -a 'run list peek attach detach wait stop dismiss'
 complete -c aw -n '__fish_seen_subcommand_from layout' -a 'on off status outputs repos'
 complete -c aw -n '__fish_seen_subcommand_from backend' -a 'rex tmux auto'
-complete -c aw -n '__fish_use_subcommand' -a 'backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
+complete -c aw -n '__fish_use_subcommand' -a 'manager ask history catchup resume backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install'
 # Dynamic args.
 complete -c aw -n '__fish_seen_subcommand_from start enter open delete rm' -a '(command aw _list-workspaces 2>/dev/null)'
 complete -c aw -n '__fish_seen_subcommand_from edit-base init'             -a '(command aw _list-bases 2>/dev/null)'

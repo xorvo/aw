@@ -57,12 +57,14 @@ __aw_complete() {
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   cmd="${COMP_WORDS[1]}"
 
-  local subs="backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
+  local subs="manager ask history catchup resume backend layout worker context instructions doctor output focus init create list ls start enter open delete rm config edit-config edit-base sync open-home switch migrate snapshot resurrect dash hook shell-init completions install"
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") ); return 0
   fi
 
   case "$cmd" in
+    history) COMPREPLY=( $(compgen -W "search show pin unpin rename park snooze archive" -- "$cur") ) ;;
+    manager) COMPREPLY=( $(compgen -W "launch status --pin --unpin" -- "$cur") ) ;;
     worker) COMPREPLY=( $(compgen -W "run list peek attach detach wait stop dismiss" -- "$cur") ) ;;
     layout) COMPREPLY=( $(compgen -W "on off status outputs repos" -- "$cur") ) ;;
     backend) COMPREPLY=( $(compgen -W "rex tmux auto" -- "$cur") ) ;;

@@ -6,6 +6,7 @@ mod hook;
 mod install;
 mod instructions;
 mod manifest;
+mod manager;
 mod paths;
 mod output;
 mod mux;
@@ -35,6 +36,11 @@ fn main() -> Result<()> {
     match cli.command {
         Cmd::Backend { .. } => unreachable!(),
         Cmd::Maintain => { install::maintain(); Ok(()) },
+        Cmd::Manager(args) => manager::run(args),
+        Cmd::Ask {question} => manager::ask(&question.join(" ")),
+        Cmd::Catchup {all,seen,json} => manager::catchup(all,seen,json),
+        Cmd::History(args) => manager::history(args),
+        Cmd::Resume {id} => manager::resume(&id),
         Cmd::Worker(args) => worker::run(args),
         Cmd::WorkerRunner { id } => worker::runner(&id),
         Cmd::WorkerReturn { block } => worker::collapse(&block),

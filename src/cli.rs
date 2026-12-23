@@ -19,6 +19,16 @@ pub enum Cmd {
         #[arg(value_parser = ["auto", "tmux", "rex"])]
         name: Option<String>,
     },
+    /// Talk to the workspace manager, pin its tab or delegate a task
+    Manager(crate::manager::Args),
+    /// Ask the workspace manager about recent work
+    Ask { #[arg(required=true, num_args=1..)] question: Vec<String> },
+    /// Briefing on decisions, progress and work ready for review
+    Catchup { #[arg(long)] all: bool, #[arg(long)] seen: bool, #[arg(long)] json: bool },
+    /// Search and organize saved agent conversations
+    History(crate::manager::History),
+    /// Focus, unpark or reopen a saved conversation by exact ID
+    Resume { id:String },
     /// Run background jobs and inspect their output
     Worker(crate::worker::Args),
     #[command(name = "_worker-runner", hide = true)]

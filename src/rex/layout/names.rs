@@ -92,7 +92,10 @@ fn apply(
             continue;
         }
         let sid = &r.extra.sid;
-        let title = if enabled { r.conversation() } else { None };
+        let title = if enabled { r.conversation().or_else(|| {
+            if r.agent().is_empty(){return None;}
+            crate::manager::fallback_title(&r.id, r.session.strip_prefix("aw-")?)
+        }) } else { None };
         let single = !r.extra.other
             && !rows
                 .iter()

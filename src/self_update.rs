@@ -107,6 +107,10 @@ pub fn update(no_confirm: bool) -> Result<()> {
                 .status();
         }
         println!("✅ upgraded to v{}", status.version());
+        // Only the new executable has the new templates and hook definitions.
+        if !std::process::Command::new(&exe).arg("_maintain").status().is_ok_and(|s| s.success()) {
+            eprintln!("aw: integration update deferred until the next workspace open");
+        }
     } else {
         println!("✅ already on the latest version (v{})", status.version());
     }

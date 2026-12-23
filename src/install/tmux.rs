@@ -66,6 +66,30 @@ pub enum CandidateKind {
     Legacy,
 }
 
+/// Full setup never strips a block from another file. The explicit
+/// tmux-bindings command remains available for moving bindings.
+pub(super) fn sync(add: bool) -> Result<()> {
+    let candidates = tmux_candidate_configs()?;
+    for candidate in &candidates {
+        let text = super::read_optional(&candidate.path)?;
+        if let Some(body) = marker::body(&text, "#", LABEL)? {
+            if body != TMUX_BLOCK {
+                eprintln!(
+                    "aw: keeping custom tmux bindings in {}",
+                    candidate.path.display()
+                );
+            }
+            return Ok(());
+        }
+    }
+    if add {
+        let target = pick_target(&candidates);
+        let text = super::read_optional(&target)?;
+        super::write_config(&target, &marker::render(&text, "#", LABEL, TMUX_BLOCK))?;
+    }
+    Ok(())
+}
+
 pub fn install(override_path: Option<&Path>) -> Result<()> {
     let candidates = tmux_candidate_configs()?;
 

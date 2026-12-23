@@ -9,6 +9,10 @@ use crate::cli::ShellKind;
 use crate::install::marker;
 
 pub fn install(shell: ShellKind) -> Result<()> {
+    sync(shell, true)
+}
+
+pub(super) fn sync(shell: ShellKind, add: bool) -> Result<()> {
     let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("no home dir"))?;
     let (rc, name): (PathBuf, &str) = match shell {
         ShellKind::Zsh => (home.join(".zshrc"), "zsh"),
@@ -20,6 +24,14 @@ pub fn install(shell: ShellKind) -> Result<()> {
         _ => format!("eval \"$(aw shell-init {})\"", name),
     };
     let existing = super::read_optional(&rc)?;
+    if let Some(current) = marker::body(&existing, "#", "shell-init")? {
+        if current.trim_end() != body {
+            eprintln!("aw: keeping custom shell integration in {}", rc.display());
+            return Ok(());
+        }
+    } else if !add {
+        return Ok(());
+    }
     // macOS non-login shells skip /etc/zprofile. Make the standard Starship
     // location visible before the user's existing prompt initialization.
     let mut updated = marker::render(&existing, "#", "shell-init", &body);
@@ -38,7 +50,9 @@ fi
     if updated != existing {
         super::write_config(&rc, &updated)?;
     }
-    println!("✅ Shell hook installed in {}", rc.display());
-    println!("   Open a new shell or run: source {}", rc.display());
+    if add {
+        println!("✅ Shell hook installed in {}", rc.display());
+        println!("   Open a new shell or run: source {}", rc.display());
+    }
     Ok(())
 }

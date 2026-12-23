@@ -8,32 +8,33 @@ const DIR: &str = ".agents/skills/aw-workspace";
 
 pub(super) fn skill() -> Result<()> {
     let dir = dirs::home_dir().context("missing home")?.join(DIR);
-    let files = [
-        (dir.join("SKILL.md"), SKILL),
-        (dir.join("agents/openai.yaml"), UI),
-    ];
-    for (path, body) in &files {
-        ensure!(
-            !path.is_symlink()
-                && !dir.is_symlink()
-                && !path.parent().unwrap().is_symlink()
-                && (!path.exists() || fs::read_to_string(path)? == *body),
-            "custom skill at {}, leaving it intact",
-            path.display()
-        );
-    }
-    for (path, body) in files {
-        if !path.exists() {
-            super::write_config(&path, body)?;
-        }
-    }
-    println!("AW fallback skill installed in {}", dir.display());
-    Ok(())
+    ensure!(
+        !dir.is_symlink() && !dir.join("agents").is_symlink(),
+        "leaving linked skill {} intact",
+        dir.display()
+    );
+    super::bundle(&[
+        (
+            dir.join("SKILL.md"),
+            SKILL,
+            &["3b21b32dff539901f6244e590006a590acee2deacd5adbbd69288a9265efaae3"],
+        ),
+        (
+            dir.join("agents/openai.yaml"),
+            UI,
+            &["b2d4ae810b5ee36af37c70ef1efc34e7bb516827f3fe4134b72653bfa6e20ad1"],
+        ),
+    ])
 }
 
 fn configured(home: &Path, agent: &str, file: &str, events: &[&str]) -> Result<()> {
     let value: Value = serde_json::from_str(&fs::read_to_string(home.join(file))?)?;
     let agy = agent == "antigravity";
+    ensure!(value["disableAllHooks"] != true, "hooks disabled");
+    ensure!(
+        !agy || value["aw-outputs"]["enabled"] != false,
+        "aw-outputs disabled"
+    );
     let table = &value[if agy { "aw-outputs" } else { "hooks" }];
     for event in events {
         let matches = |c: &Value| {
@@ -89,6 +90,10 @@ pub fn doctor() -> Result<()> {
             "off"
         }
     );
+    match super::maintenance::status(&home) {
+        Ok(message) => println!("{:14} {message}", "auto-install"),
+        Err(e) => println!("{:14} {e} — aw install all", "auto-install"),
+    }
     for bin in [
         "aw", "rex", "cheers", "claude", "codex", "agy", "pi", "opencode", "kimi",
     ] {
@@ -99,6 +104,7 @@ pub fn doctor() -> Result<()> {
                 .unwrap_or_else(|| "missing from PATH".into())
         );
     }
+    let mut incomplete = false;
     let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"];
     for (agent, path, required) in [
         ("claude", ".claude/settings.json", &events[..]),
@@ -111,22 +117,22 @@ pub fn doctor() -> Result<()> {
     ] {
         match configured(&home, agent, path, required) {
             Ok(()) => println!("{agent:14} hooks configured"),
-            Err(e) => println!("{agent:14} {e} — aw install hooks --agent {agent}"),
+            Err(_) if agent == "antigravity" && crate::paths::which("agy").is_none() => {
+                println!("{agent:14} waiting for agy on PATH");
+            }
+            Err(e) => {
+                incomplete = true;
+                println!("{agent:14} {e}");
+            }
         }
     }
-    for (name, path, expected, fix) in [
+    for (name, path, expected) in [
         (
             "pi",
             home.join(".pi/agent/extensions/aw-dash/index.ts"),
             include_str!("../../hooks/pi/index.ts"),
-            "aw install hooks --agent pi",
         ),
-        (
-            "fallback",
-            home.join(DIR).join("SKILL.md"),
-            SKILL,
-            "aw install skill",
-        ),
+        ("fallback", home.join(DIR).join("SKILL.md"), SKILL),
     ] {
         if fs::read_to_string(path)
             .as_deref()
@@ -134,8 +140,12 @@ pub fn doctor() -> Result<()> {
         {
             println!("{name:14} installed");
         } else {
-            println!("{name:14} missing or different — {fix}");
+            incomplete = true;
+            println!("{name:14} missing or different");
         }
+    }
+    if incomplete {
+        println!("Run `aw install all` to refresh managed integrations now. Custom entries are preserved.");
     }
     println!("These checks inspect local files. Agent trust and runtime hook execution require a live session.");
     Ok(())

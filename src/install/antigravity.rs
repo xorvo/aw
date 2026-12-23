@@ -20,11 +20,12 @@ pub fn install() -> Result<()> {
     }
     if let Some(old) = table.get("aw-outputs") {
         let mut normalized = old.clone();
-        if normalized.is_object() && normalized.get("PreInvocation").is_none() {
-            normalized["PreInvocation"] = hooks["PreInvocation"].clone();
-        }
         for event in ["SessionStart", "PreInvocation", "Stop"] {
-            if managed(&normalized[event][0]["command"], "antigravity", event) {
+            // A missing event is repairable. Preserve deliberate overrides
+            // such as an empty array, a disabled provider or a wrapper.
+            if normalized.is_object() && normalized.get(event).is_none() {
+                normalized[event] = hooks[event].clone();
+            } else if managed(&normalized[event][0]["command"], "antigravity", event) {
                 normalized[event][0]["command"] = hooks[event][0]["command"].clone();
             }
         }
@@ -38,7 +39,6 @@ pub fn install() -> Result<()> {
         table.insert("aw-outputs".into(), hooks);
         super::write_config(&path, &(serde_json::to_string_pretty(&config)? + "\n"))?;
     }
-    println!("Antigravity hooks: {}", path.display());
     Ok(())
 }
 

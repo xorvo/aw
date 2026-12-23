@@ -1,11 +1,7 @@
 //! `aw install ...` — interactive setup helpers.
 //!
-//! Every step is idempotent:
-//!  - JSON/TOML edits use serde to round-trip, only adding entries that
-//!    aren't already present (matched by exact command string).
-//!  - Text-file edits (~/.tmux.conf, shell rc files) bracket their content
-//!    with `# >>> aw <name> >>>` / `# <<< aw <name> <<<` markers so a
-//!    re-run replaces the block in place.
+//! Full setup and automatic maintenance merge agent hooks and update
+//! recognized AW templates. Explicit commands can target one integration.
 
 use anyhow::{Context, Result};
 
@@ -20,8 +16,9 @@ use std::{
 mod guidance;
 pub use guidance::doctor;
 pub mod antigravity;
-pub mod claude;
-pub mod codex;
+mod hooks;
+mod maintenance;
+pub use maintenance::maintain;
 pub mod hammerspoon;
 pub mod marker;
 pub mod pi;
@@ -32,7 +29,11 @@ pub mod tmux;
 pub fn run(cmd: InstallCmd) -> Result<()> {
     match cmd {
         InstallCmd::Shell { shell } => run_shell(shell),
-        InstallCmd::Skill => guidance::skill(),
+        InstallCmd::Skill => {
+            guidance::skill()?;
+            println!("AW fallback skill installed.");
+            Ok(())
+        }
         InstallCmd::Hooks { agent } => run_hooks(agent.unwrap_or(AgentKind::All)),
         InstallCmd::RexBindings { config, uninstall } => rex::install(config.as_deref(), uninstall),
         InstallCmd::TmuxBindings { config } => tmux::install(config.as_deref()),
@@ -43,7 +44,7 @@ pub fn run(cmd: InstallCmd) -> Result<()> {
                 hammerspoon::install()
             }
         }
-        InstallCmd::All => run_all(),
+        InstallCmd::All => maintenance::install(true),
     }
 }
 
@@ -54,56 +55,17 @@ fn run_shell(shell: Option<ShellKind>) -> Result<()> {
 
 fn run_hooks(agent: AgentKind) -> Result<()> {
     match agent {
-        AgentKind::Antigravity => antigravity::install(),
-        AgentKind::Claude => claude::install(),
-        AgentKind::Codex => codex::install(),
-        AgentKind::Pi => pi::install(),
-        AgentKind::Opencode | AgentKind::Kimi => guidance::skill(),
-        AgentKind::All => {
-            // Best-effort: each step prints its own status; don't bail early.
-            let _ = claude::install();
-            let _ = codex::install();
-            let _ = pi::install();
-            if crate::paths::which("agy").is_some() {
-                if let Err(e) = antigravity::install() {
-                    eprintln!("aw: {e:#}");
-                }
-            }
-            if let Err(e) = guidance::skill() {
-                eprintln!("aw: {e:#}");
-            }
-            Ok(())
-        }
+        AgentKind::Antigravity => antigravity::install()?,
+        AgentKind::Claude => hooks::install("claude")?,
+        AgentKind::Codex => hooks::install("codex")?,
+        AgentKind::Pi => pi::install(true)?,
+        AgentKind::Opencode | AgentKind::Kimi => guidance::skill()?,
+        AgentKind::All => return maintenance::install(false),
     }
-}
-
-fn run_all() -> Result<()> {
-    println!("🛠️  aw install all");
-    println!();
-    println!("→ Shell integration");
-    let _ = run_shell(None);
-    println!();
-    println!("→ Agent hooks");
-    let _ = run_hooks(AgentKind::All);
-    println!();
-    if crate::mux::use_rex() {
-        println!("→ Rex key bindings");
-        rex::install(None, false)?;
-    } else {
-        println!("→ Tmux key bindings");
-        let _ = tmux::install(None);
-    }
-    if hammerspoon::available() {
-        println!();
-        println!("→ Hammerspoon menu selector");
-        hammerspoon::install()?;
-    }
-    println!();
-    println!("✅ Done. You may need to restart your shell.");
+    println!("AW agent integration installed.");
     Ok(())
 }
 
-/// Best-effort shell detection from $SHELL.
 fn detect_shell() -> Option<ShellKind> {
     let s = std::env::var("SHELL").ok()?;
     if s.contains("zsh") {
@@ -155,4 +117,38 @@ fn write_config(path: &Path, body: &str) -> Result<()> {
     tmp.persist(&target)
         .with_context(|| format!("write {}", path.display()))?;
     Ok(())
+}
+
+/// Only replace vendored files when their contents match an AW release.
+/// Validate the whole bundle before changing any member.
+fn bundle(files: &[(PathBuf, &str, &[&str])]) -> Result<()> {
+    let mut changes = Vec::new();
+    for (path, body, known) in files {
+        anyhow::ensure!(
+            !path.is_symlink(),
+            "leaving symlink {} intact",
+            path.display()
+        );
+        if path.try_exists()? {
+            let previous = fs::read_to_string(path)?;
+            if previous == *body {
+                continue;
+            }
+            anyhow::ensure!(
+                known.contains(&digest(&previous).as_str()),
+                "leaving custom file {} intact",
+                path.display()
+            );
+        }
+        changes.push((path, body));
+    }
+    for (path, body) in changes {
+        write_config(path, body)?;
+    }
+    Ok(())
+}
+
+fn digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(text.as_bytes()))
 }

@@ -27,6 +27,7 @@ pub fn run(name: &str, no_tmux: bool) -> Result<()> {
         std::process::exit(1);
     }
 
+    crate::install::maintain();
     println!("🎯 Entering workspace: {}", name);
     println!("📂 Location: {}", workspace_dir.display());
 
@@ -112,6 +113,7 @@ pub fn open_or_attach_session(name: &str) -> Result<()> {
     if !workspace_dir.is_dir() {
         anyhow::bail!("workspace '{}' not found", name);
     }
+    crate::install::maintain();
     let session = format!("aw-{}", name);
     if crate::mux::use_rex() {
         return crate::rex::start(name, &workspace_dir);
@@ -185,6 +187,7 @@ pub fn shell_start(name: &str, no_tmux: bool) -> Result<()> {
         std::process::exit(1);
     }
 
+    crate::install::maintain();
     if crate::mux::use_rex() && !no_tmux {
         return crate::rex::start(name, &workspace_dir);
     }

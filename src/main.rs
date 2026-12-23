@@ -29,8 +29,12 @@ fn main() -> Result<()> {
         Cmd::Hook { .. } => mux::select_hook(),
         _ => mux::select()?,
     }
+    if matches!(&cli.command, Cmd::Resurrect { dry_run: false, .. }) {
+        install::maintain();
+    }
     match cli.command {
         Cmd::Backend { .. } => unreachable!(),
+        Cmd::Maintain => { install::maintain(); Ok(()) },
         Cmd::Worker(args) => worker::run(args),
         Cmd::WorkerRunner { id } => worker::runner(&id),
         Cmd::WorkerReturn { block } => worker::collapse(&block),

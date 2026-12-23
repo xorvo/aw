@@ -32,10 +32,34 @@ pub fn has(path: &Path, prefix: &str, label: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Only a single well-formed, standalone pair of markers is safe to edit.
+pub(super) fn body<'a>(text: &'a str, prefix: &str, label: &str) -> Result<Option<&'a str>> {
+    let open = open_marker(prefix, label);
+    let close = close_marker(prefix, label);
+    if !text.contains(&open) && !text.contains(&close) {
+        return Ok(None);
+    }
+    let malformed = || format!("malformed or duplicate AW {label} markers");
+    anyhow::ensure!(
+        text.matches(&open).count() == 1 && text.matches(&close).count() == 1,
+        "{}",
+        malformed()
+    );
+    let (before, rest) = text.split_once(&open).with_context(malformed)?;
+    let (content, after) = rest.split_once(&close).with_context(malformed)?;
+    anyhow::ensure!(
+        (before.is_empty() || before.ends_with('\n'))
+            && (after.is_empty() || after.starts_with('\n'))
+            && content.ends_with('\n'),
+        "{}",
+        malformed()
+    );
+    Ok(Some(content.strip_prefix('\n').with_context(malformed)?))
+}
+
 pub fn apply(path: &Path, prefix: &str, label: &str, body: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("mkdir {}", parent.display()))?;
+        std::fs::create_dir_all(parent).with_context(|| format!("mkdir {}", parent.display()))?;
     }
     let existing = std::fs::read_to_string(path).unwrap_or_default();
     let new = render(&existing, prefix, label, body);

@@ -179,6 +179,9 @@ pub enum Cmd {
     },
 
     // ---- internal subcommands (hidden) ----
+    /// Run upgrade maintenance using the newly installed binary.
+    #[command(name = "_maintain", hide = true)]
+    Maintain,
     /// Internal: emit shell snippet for `aw start` (called by the shell wrapper)
     #[command(name = "_shell-start", hide = true)]
     ShellStart {

@@ -49,8 +49,25 @@ git clone https://github.com/xorvo/aw && cd aw && ./install.sh
 aw install all
 ```
 
-Upgrade with `brew upgrade aw` or `aw self update`. Coming from v1?
+### Automatic integration updates
+
+Run `aw install all` once on each machine. AW checks for new agent CLIs on
+`PATH` when you open, create, or restore a workspace. For example, installing
+`agy` later picks up the Antigravity hooks on the next `aw open`. Start a
+fresh agent session to load changed hooks.
+
+After `brew upgrade aw`, the next workspace launch updates managed integrations.
+`aw self update` also asks the new binary to check immediately. AW recognizes
+earlier full installs by their shell marker and AW bindings or agent hooks.
+For manual setups, run `aw install all` to enable these checks. Coming from v1?
 Read the [v2 upgrade guide](docs/migrate.md) before switching terminals.
+
+AW records the version, binary path and detected agent names in
+`~/.agent-workspaces/integrations.json`. It preserves custom bindings,
+unrelated hooks and disabled settings. When a configuration needs attention,
+AW reports the affected integration and continues opening your workspace.
+Run `aw doctor` to check the local setup. Set `AW_AUTO_INSTALL=0` to skip
+automatic changes. Explicit install commands still work.
 
 ### Platform notes
 
@@ -174,10 +191,8 @@ automatic output registration. Manual output commands remain available.
 | Pi | Through the AW extension before each agent turn |
 | OpenCode, Kimi | On demand through the shared `aw-workspace` skill or manually wired compatible prompt hooks |
 
-After upgrading, run `aw install hooks --agent antigravity` to enable
-resume updates and `aw install hooks --agent pi` to refresh Pi. Use
-`aw install skill` for the shared fallback in `~/.agents/skills/`.
-Restart affected agents for configuration changes to take effect.
+[Automatic integration updates](#automatic-integration-updates) cover the
+hooks, Pi extension and shared fallback in `~/.agents/skills/`.
 A shared server can have a conversation ID without a verified pane.
 In that case use workspace view to find the output. AW omits the
 notification shortcut when the pane cannot be matched to the workspace.
@@ -202,8 +217,8 @@ aw worker stop "$id"          # explicitly end the command
 
 Batch workers run without stdin or a terminal. Interactive workers require
 a running Rex workspace session. They start as detached blocks and never
-need a new tab. Install the shortcut with `aw install rex-bindings` and
-`rex config reload`. To reload already running panels, run `aw layout off`,
+need a new tab. Full setup includes the shortcut. Run `rex config reload`
+when AW reports that it updated your bindings. To reload already running panels, run `aw layout off`,
 wait for the panels to close, then run `aw layout on`.
 
 | In Activity | Action |

@@ -48,6 +48,7 @@ pub fn run(name: &str, base_name: &str) -> Result<()> {
         std::process::exit(1);
     }
 
+    crate::install::maintain();
     println!("🏗️  Creating workspace: {}", name);
     println!("📂 From base: {}", base_name);
     println!("📍 Location: {}", workspace_dir.display());

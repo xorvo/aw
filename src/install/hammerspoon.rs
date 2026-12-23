@@ -47,7 +47,11 @@ pub fn has_app(roots: &[PathBuf], name: &str) -> bool {
 }
 
 fn terminal_app() -> &'static str {
-    if crate::mux::use_rex() { "Rex.app" } else { "Ghostty.app" }
+    if crate::mux::use_rex() {
+        "Rex.app"
+    } else {
+        "Ghostty.app"
+    }
 }
 
 /// Both apps present? Gates the step inside `aw install all`.
@@ -80,22 +84,79 @@ pub fn render(template: &str, aw_bin: &Path, tmux_bin: &str) -> String {
     template
         .replace("@AW@", &aw_bin.display().to_string())
         .replace("@TMUX@", tmux_bin)
-        .replace("@BACKEND@", if crate::mux::use_rex() { "rex" } else { "tmux" })
+        .replace(
+            "@BACKEND@",
+            if crate::mux::use_rex() { "rex" } else { "tmux" },
+        )
 }
 
-/// Path to bake in for `aw`.
-///
-/// PATH first, `current_exe` second. Not the other way around: under Homebrew
-/// `current_exe` resolves to the version-pinned Cellar path
-/// (`.../Cellar/aw/1.9.0/bin/aw`), which stops existing on the next upgrade,
-/// while `/opt/homebrew/bin/aw` is a stable symlink. Same reasoning for a
-/// source install, where PATH finds the copy `install.sh` placed rather than
-/// `target/release/aw` in a build tree.
-fn aw_path() -> Result<PathBuf> {
-    if let Some(p) = which("aw") {
-        return Ok(p);
+// Touch only stock generated code. The user's hotkey lives in init.lua.
+pub(super) fn sync(add: bool) -> Result<()> {
+    let dir = config_dir()?;
+    let init = dir.join("init.lua");
+    let lua = dir.join("aw.lua");
+    if !add && !lua.try_exists()? {
+        return Ok(());
     }
-    std::env::current_exe().context("resolve own path")
+    let text = super::read_optional(&init)?;
+    let loaded = marker::body(&text, LUA_COMMENT, LABEL)?.is_some();
+    if !add && !loaded {
+        return Ok(());
+    }
+    let current = super::read_optional(&lua)?;
+    let mut template = TEMPLATE.to_string();
+    if lua.try_exists()? {
+        let mut normalized = current.clone();
+        for key in ["AW", "TMUX"] {
+            let prefix = format!("local {key} = \"");
+            if let Some(line) = current.lines().find(|l| l.starts_with(&prefix)) {
+                let value = line.strip_prefix(&prefix).and_then(|s| s.strip_suffix('"'));
+                if value.is_some_and(|s| {
+                    !s.contains('"') && (s == "tmux" || Path::new(s).is_absolute())
+                }) {
+                    normalized = normalized.replacen(line, &format!("{prefix}@{key}@\""), 1);
+                }
+            }
+        }
+        let backend = if current.contains("AW_BACKEND_HINT=rex ") {
+            "rex"
+        } else {
+            "tmux"
+        };
+        normalized = normalized.replace(
+            &format!("AW_BACKEND_HINT={backend} "),
+            "AW_BACKEND_HINT=@BACKEND@ ",
+        );
+        if normalized != TEMPLATE
+            && super::digest(&normalized)
+                != "dff68628ea04632e0c336650a0f18d01624fab86dfcc22e698d3c3f89d1d8535"
+        {
+            eprintln!("aw: keeping custom {}", lua.display());
+            return Ok(());
+        }
+        if !add {
+            template = template.replace("@BACKEND@", backend);
+        }
+    }
+    let tmux = which("tmux")
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from("tmux"));
+    let aw = super::aw_path()?;
+    for path in [&aw, &tmux] {
+        anyhow::ensure!(
+            !path.to_string_lossy().contains(['"', '\\', '\n', '\r']),
+            "unsupported executable path for Hammerspoon"
+        );
+    }
+    let updated = render(&template, &aw, &tmux.to_string_lossy());
+    if current != updated {
+        super::write_config(&lua, &updated)?;
+        eprintln!("aw: reload Hammerspoon to apply {}", lua.display());
+    }
+    if !loaded {
+        super::write_config(&init, &marker::render(&text, LUA_COMMENT, LABEL, INIT_BODY))?;
+    }
+    Ok(())
 }
 
 pub fn install() -> Result<()> {
@@ -111,37 +172,19 @@ pub fn install() -> Result<()> {
             // anything here. Write the files regardless (a shared home dir
             // or an NFS mount is a real setup) but don't pretend it's a
             // matter of installing them later.
-            println!("   This is a macOS integration — neither app ships for {}.",
-                     std::env::consts::OS);
+            println!(
+                "   This is a macOS integration — neither app ships for {}.",
+                std::env::consts::OS
+            );
             println!("   Writing the files anyway; use `aw dash` here.");
         }
     }
 
-    let dir = config_dir()?;
-    let aw_bin = aw_path()?;
-    let tmux_bin = which("tmux")
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|| "tmux".to_string());
-    let lua = render(TEMPLATE, &aw_bin, &tmux_bin);
-
-    let lua_path = dir.join("aw.lua");
-    std::fs::create_dir_all(&dir).with_context(|| format!("mkdir {}", dir.display()))?;
-    std::fs::write(&lua_path, lua).with_context(|| format!("write {}", lua_path.display()))?;
-    println!("✅ Wrote {}", lua_path.display());
-
-    // Write-once: `marker::apply` replaces the entire body, so re-running
-    // would revert a hotkey the user rebound. The block is a bootstrap, not
-    // managed state — only the generated aw.lua is ours to overwrite.
-    let init = dir.join("init.lua");
-    if marker::has(&init, LUA_COMMENT, LABEL) {
-        println!("✅ {} already requires it — hotkey left as you set it", init.display());
-    } else {
-        marker::apply(&init, LUA_COMMENT, LABEL, INIT_BODY)?;
-        println!("✅ Hooked into {} (⌘⌥A)", init.display());
-    }
-
+    sync(true)?;
     println!("   Reload: Hammerspoon menubar → Reload Config");
-    if crate::mux::use_rex() { return Ok(()); }
+    if crate::mux::use_rex() {
+        return Ok(());
+    }
     println!("   Recognising an open window needs these in your tmux config:");
     println!("     set -g set-titles on");
     println!("     set -g set-titles-string \"#S\"");
@@ -172,7 +215,11 @@ mod tests {
 
     #[test]
     fn render_substitutes_both_paths_and_leaves_no_placeholders() {
-        let out = render(TEMPLATE, Path::new("/opt/homebrew/bin/aw"), "/opt/homebrew/bin/tmux");
+        let out = render(
+            TEMPLATE,
+            Path::new("/opt/homebrew/bin/aw"),
+            "/opt/homebrew/bin/tmux",
+        );
         assert!(out.contains("local AW = \"/opt/homebrew/bin/aw\""));
         assert!(out.contains("local TMUX = \"/opt/homebrew/bin/tmux\""));
         assert!(!out.contains("@AW@"), "unsubstituted placeholder");
@@ -238,9 +285,10 @@ mod tests {
         assert!(marker::has(&init, LUA_COMMENT, LABEL));
 
         // The user rebinds the hotkey inside the block.
-        let mine = std::fs::read_to_string(&init)
-            .unwrap()
-            .replace("{ \"cmd\", \"alt\" }, \"a\"", "{ \"cmd\", \"ctrl\", \"alt\" }, \"space\"");
+        let mine = std::fs::read_to_string(&init).unwrap().replace(
+            "{ \"cmd\", \"alt\" }, \"a\"",
+            "{ \"cmd\", \"ctrl\", \"alt\" }, \"space\"",
+        );
         std::fs::write(&init, &mine).unwrap();
 
         // A re-install must leave it alone, which is why `install` checks
@@ -259,8 +307,14 @@ mod tests {
         marker::apply(&init, LUA_COMMENT, LABEL, INIT_BODY).unwrap();
         let once = std::fs::read_to_string(&init).unwrap();
         assert!(once.contains("-- >>> aw hammerspoon >>>"), "{}", once);
-        assert!(!once.contains("# >>> aw"), "a `#` marker would be a Lua syntax error");
-        assert!(once.contains("hs.alert.show(\"mine\")"), "clobbered the user's config");
+        assert!(
+            !once.contains("# >>> aw"),
+            "a `#` marker would be a Lua syntax error"
+        );
+        assert!(
+            once.contains("hs.alert.show(\"mine\")"),
+            "clobbered the user's config"
+        );
         assert!(once.contains("require(\"aw\")"));
 
         marker::apply(&init, LUA_COMMENT, LABEL, INIT_BODY).unwrap();
@@ -270,6 +324,9 @@ mod tests {
         assert!(marker::remove(&init, LUA_COMMENT, LABEL).unwrap());
         let gone = std::fs::read_to_string(&init).unwrap();
         assert!(!gone.contains("require(\"aw\")"));
-        assert!(gone.contains("hs.alert.show(\"mine\")"), "removal kept the user's config");
+        assert!(
+            gone.contains("hs.alert.show(\"mine\")"),
+            "removal kept the user's config"
+        );
     }
 }
